@@ -9,6 +9,7 @@
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-accent: var(--accent);
+  --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-card: var(--card);
@@ -20,6 +21,7 @@
   --primary: hsl(258, 78%, 70%);         /* lavender */
   --primary-foreground: hsl(232, 44%, 8%);
   --accent: hsl(178, 62%, 60%);          /* soft teal, used in the aurora only */
+  --muted: hsl(232, 30%, 14%);           /* muted background */
   --muted-foreground: hsl(232, 14%, 62%);
   --border: hsl(232, 26%, 18%);
   --card: hsl(232, 38%, 11%);

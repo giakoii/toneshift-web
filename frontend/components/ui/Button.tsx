@@ -3,7 +3,7 @@ import Link from "next/link";
 import Spinner from "@/components/ui/Spinner";
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-    variant?: "primary" | "secondary" | "outline" | "ghost";
+    variant?: "primary" | "secondary" | "outline" | "ghost" | "danger";
     size?: "xs" | "sm" | "md" | "lg" | "xl" | "icon";
     isLoading?: boolean;
     leftIcon?: React.ReactNode;
@@ -23,13 +23,14 @@ const Button = ({
     disabled,
     ...props
 }: ButtonProps) => {
-    const baseClasses = "inline-flex items-center justify-center font-medium rounded-xl transition-all duration-200 active:scale-95 disabled:opacity-50 disabled:pointer-events-none";
+    const baseClasses = "inline-flex items-center justify-center font-medium rounded-xl transition-all duration-200 active:scale-95 disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
     const variantClasses = {
         primary: "bg-primary text-primary-foreground hover:brightness-110 shadow-md",
         secondary: "bg-card border border-border text-foreground hover:bg-card/80",
         outline: "border border-border text-foreground hover:bg-card",
-        ghost: "text-muted-foreground hover:text-foreground hover:bg-card"
+        ghost: "text-muted-foreground hover:text-foreground hover:bg-card",
+        danger: "bg-red-500 text-white hover:bg-red-600 shadow-md"
     };
 
     const sizeClasses = {

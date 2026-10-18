@@ -24,12 +24,13 @@ export default function RegisterForm() {
   const [state, formAction] = useActionState(registerAction, INITIAL_STATE);
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} noValidate className="flex flex-col gap-4">
       <Input
         label="Họ và tên"
         name="name"
         type="text"
         autoComplete="name"
+        placeholder="Nguyễn Văn A"
         maxLength={100}
         required
         error={fieldError(state.fieldErrors, "name")}
@@ -39,6 +40,7 @@ export default function RegisterForm() {
         name="email"
         type="email"
         autoComplete="email"
+        placeholder="ban@example.com"
         required
         error={fieldError(state.fieldErrors, "email")}
       />
@@ -47,6 +49,7 @@ export default function RegisterForm() {
         name="password"
         type="password"
         autoComplete="new-password"
+        placeholder="Ít nhất 8 ký tự"
         minLength={8}
         maxLength={72}
         required
@@ -71,7 +74,7 @@ export default function RegisterForm() {
 
       <p className="text-sm text-muted-foreground text-center mt-2">
         Đã có tài khoản?{" "}
-        <Link href="/login" className="text-primary hover:underline">
+        <Link href="/login" className="text-primary hover:underline font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded">
           Đăng nhập
         </Link>
       </p>

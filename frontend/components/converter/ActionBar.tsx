@@ -5,6 +5,7 @@ import { Copy, Check, Trash2, Download, MonitorPlay } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import PerformanceMode from "@/components/performance/PerformanceMode";
 import Button from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { useState, useCallback, useEffect, useRef } from "react";
 
 export default function ActionBar() {
@@ -14,6 +15,7 @@ export default function ActionBar() {
   const fromKey = useConverterStore((s) => s.fromKey);
   const toKey = useConverterStore((s) => s.toKey);
   const [performing, setPerforming] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const closePerformance = useCallback(() => setPerforming(false), []);
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "error"; text: string } | null>(null);
@@ -43,8 +45,7 @@ export default function ActionBar() {
     }
   }, [outputText, showFeedback]);
 
-  const handleClear = useCallback(() => {
-    if (!window.confirm("Xoá toàn bộ nội dung và đặt lại tone?")) return;
+  const handleConfirmClear = useCallback(() => {
     clearAll();
     setCopied(false);
     showFeedback("ok", "Đã xoá nội dung");
@@ -88,7 +89,7 @@ export default function ActionBar() {
         variant="ghost"
         size="sm"
         id="action-clear"
-        onClick={handleClear}
+        onClick={() => setConfirmClearOpen(true)}
         disabled={!hasContent}
         leftIcon={<Trash2 className="w-3.5 h-3.5" />}
       >
@@ -124,6 +125,17 @@ export default function ActionBar() {
       >
         {feedback?.text}
       </span>
+
+      <ConfirmDialog
+        isOpen={confirmClearOpen}
+        title="Xoá toàn bộ nội dung?"
+        description="Toàn bộ cảm âm đã nhập và kết quả chuyển tone sẽ bị xoá và đặt lại. Bạn có chắc chắn muốn tiếp tục?"
+        confirmLabel="Xoá tất cả"
+        cancelLabel="Giữ lại"
+        variant="danger"
+        onConfirm={handleConfirmClear}
+        onClose={() => setConfirmClearOpen(false)}
+      />
 
       <AnimatePresence>
         {performing && (

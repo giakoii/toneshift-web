@@ -55,6 +55,7 @@ export default function ConverterPanel() {
             w-10 h-10 rounded-xl
             bg-card border border-border
             text-muted-foreground hover:text-foreground hover:bg-card/80 hover:border-primary/50
+            focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background
             transition-all duration-200
             active:scale-95
           "
@@ -104,11 +105,22 @@ export default function ConverterPanel() {
             <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
               Nhập cảm âm
             </span>
-            {inputText && (
-              <span className={`text-[10px] tabular-nums uppercase font-bold ${overLimit ? "text-red-400" : "text-muted-foreground/60"}`}>
-                {inputText.length.toLocaleString("vi-VN")} / {MAX_INPUT_LENGTH.toLocaleString("vi-VN")} ký tự
-              </span>
-            )}
+            <div className="flex items-center gap-3">
+              {!inputText && (
+                <button
+                  type="button"
+                  onClick={() => setInputText("Am  F  C  G\nCho em một nhành hoa vương\nAm  Em  F  C\nTrong chiều hoàng hôn buông")}
+                  className="text-xs text-primary hover:underline font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded px-1"
+                >
+                  Dùng ví dụ mẫu
+                </button>
+              )}
+              {inputText && (
+                <span className={`text-xs tabular-nums uppercase font-semibold ${overLimit ? "text-red-400 font-bold" : "text-muted-foreground"}`}>
+                  {inputText.length.toLocaleString("vi-VN")} / {MAX_INPUT_LENGTH.toLocaleString("vi-VN")} ký tự
+                </span>
+              )}
+            </div>
           </div>
           <label htmlFor="converter-input" className="sr-only">
             Nhập cảm âm cần chuyển tone
@@ -125,9 +137,9 @@ export default function ConverterPanel() {
               resize-none
               bg-transparent
               px-6 py-5
-              font-mono text-sm text-foreground/80
-              placeholder:text-foreground/20
-              focus:outline-none
+              font-mono text-sm text-foreground/85
+              placeholder:text-muted-foreground/60
+              focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/40
               leading-relaxed
             "
           />
@@ -148,7 +160,7 @@ export default function ConverterPanel() {
               Kết quả
             </span>
             {outputText && (
-              <span className="text-[10px] text-primary/60 tabular-nums uppercase font-bold">
+              <span className="text-xs text-primary tabular-nums uppercase font-semibold">
                 {outputText.length} ký tự
               </span>
             )}

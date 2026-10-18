@@ -24,12 +24,13 @@ export default function LoginForm() {
   const [state, formAction] = useActionState(loginAction, INITIAL_STATE);
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} noValidate className="flex flex-col gap-4">
       <Input
         label="Email"
         name="email"
         type="email"
         autoComplete="email"
+        placeholder="ban@example.com"
         required
         error={fieldError(state.fieldErrors, "email")}
       />
@@ -38,6 +39,7 @@ export default function LoginForm() {
         name="password"
         type="password"
         autoComplete="current-password"
+        placeholder="Nhập mật khẩu"
         required
         error={fieldError(state.fieldErrors, "password")}
       />
@@ -55,7 +57,7 @@ export default function LoginForm() {
 
       <p className="text-sm text-muted-foreground text-center mt-2">
         Chưa có tài khoản?{" "}
-        <Link href="/register" className="text-primary hover:underline">
+        <Link href="/register" className="text-primary hover:underline font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded">
           Đăng ký
         </Link>
       </p>

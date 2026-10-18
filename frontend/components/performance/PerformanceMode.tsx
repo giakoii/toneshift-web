@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { Play, Pause, Minus, Plus, X, AArrowDown, AArrowUp } from "lucide-react";
 import SyntaxHighlighter from "@/components/converter/SyntaxHighlighter";
 import { useAutoScroll, SPEED_STEP, MIN_SPEED, MAX_SPEED } from "@/hooks/useAutoScroll";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { toast } from "@/store/toastStore";
+
+import { useIsMounted } from "@/hooks/useIsMounted";
 
 const FONT_SIZES = [16, 18, 20, 24, 28, 32, 40];
 const FONT_STORAGE_KEY = "toneshift-performance-font";
@@ -29,6 +32,7 @@ function readStoredFontIndex(): number {
 }
 
 export default function PerformanceMode({ title, text, toneLabel, onClose }: PerformanceModeProps) {
+  const mounted = useIsMounted();
   const scrollRef = useRef<HTMLDivElement>(null);
   const { isPlaying, toggle, speed, setSpeed } = useAutoScroll(scrollRef);
   const [fontIndex, setFontIndex] = useState(readStoredFontIndex);
@@ -107,7 +111,9 @@ export default function PerformanceMode({ title, text, toneLabel, onClose }: Per
 
   const showControls = controlsVisible || !isPlaying;
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <motion.div
       role="dialog"
       aria-modal="true"
@@ -115,7 +121,7 @@ export default function PerformanceMode({ title, text, toneLabel, onClose }: Per
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[80] bg-black text-white"
+      className="fixed inset-0 z-[100] bg-black text-white"
       onPointerMove={revealControls}
     >
       <div
@@ -128,7 +134,7 @@ export default function PerformanceMode({ title, text, toneLabel, onClose }: Per
       >
         <div className="mx-auto max-w-3xl">
           <h2 className="text-2xl md:text-3xl font-bold mb-2">{title}</h2>
-          {toneLabel && <p className="text-sm text-white/50 mb-10">{toneLabel}</p>}
+          {toneLabel && <p className="text-sm text-white/70 mb-10">{toneLabel}</p>}
           <div style={{ fontSize: FONT_SIZES[fontIndex] }} className="[&_*]:!text-[length:inherit] leading-loose">
             <SyntaxHighlighter text={text} />
           </div>
@@ -138,7 +144,7 @@ export default function PerformanceMode({ title, text, toneLabel, onClose }: Per
       <button
         onClick={onClose}
         aria-label="Thoát chế độ biểu diễn (Esc)"
-        className={`absolute top-4 right-4 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-opacity duration-300 ${showControls ? "opacity-100" : "opacity-0"}`}
+        className={`absolute top-4 right-4 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-opacity duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-black ${showControls ? "opacity-100" : "opacity-0 pointer-events-none"}`}
       >
         <X className="w-5 h-5" />
       </button>
@@ -150,7 +156,7 @@ export default function PerformanceMode({ title, text, toneLabel, onClose }: Per
           onClick={() => changeFont(-1)}
           disabled={fontIndex === 0}
           aria-label="Giảm cỡ chữ (-)"
-          className="w-10 h-10 rounded-full flex items-center justify-center text-white/60 hover:text-white disabled:opacity-30"
+          className="w-10 h-10 rounded-full flex items-center justify-center text-white/70 hover:text-white disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <AArrowDown className="w-5 h-5" />
         </button>
@@ -158,7 +164,7 @@ export default function PerformanceMode({ title, text, toneLabel, onClose }: Per
           onClick={() => changeFont(1)}
           disabled={fontIndex === FONT_SIZES.length - 1}
           aria-label="Tăng cỡ chữ (+)"
-          className="w-10 h-10 rounded-full flex items-center justify-center text-white/60 hover:text-white disabled:opacity-30"
+          className="w-10 h-10 rounded-full flex items-center justify-center text-white/70 hover:text-white disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <AArrowUp className="w-5 h-5" />
         </button>
@@ -169,18 +175,18 @@ export default function PerformanceMode({ title, text, toneLabel, onClose }: Per
           onClick={() => setSpeed((s) => s - SPEED_STEP)}
           disabled={speed <= MIN_SPEED}
           aria-label="Giảm tốc độ (mũi tên xuống)"
-          className="w-10 h-10 rounded-full flex items-center justify-center text-white/60 hover:text-white disabled:opacity-30"
+          className="w-10 h-10 rounded-full flex items-center justify-center text-white/70 hover:text-white disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <Minus className="w-4 h-4" />
         </button>
-        <span className="w-12 text-center text-xs font-mono text-primary tabular-nums" aria-live="polite">
+        <span className="w-12 text-center text-xs font-mono text-primary font-semibold tabular-nums" aria-live="polite">
           {speed}x
         </span>
         <button
           onClick={() => setSpeed((s) => s + SPEED_STEP)}
           disabled={speed >= MAX_SPEED}
           aria-label="Tăng tốc độ (mũi tên lên)"
-          className="w-10 h-10 rounded-full flex items-center justify-center text-white/60 hover:text-white disabled:opacity-30"
+          className="w-10 h-10 rounded-full flex items-center justify-center text-white/70 hover:text-white disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <Plus className="w-4 h-4" />
         </button>
@@ -191,17 +197,18 @@ export default function PerformanceMode({ title, text, toneLabel, onClose }: Per
             revealControls();
           }}
           aria-label={isPlaying ? "Tạm dừng (Space)" : "Bắt đầu cuộn (Space)"}
-          className="ml-1 w-12 h-12 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:scale-105 active:scale-95 transition-transform"
+          className="ml-1 w-12 h-12 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:scale-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-black"
         >
           {isPlaying ? <Pause className="w-5 h-5" fill="currentColor" /> : <Play className="w-5 h-5 ml-0.5" fill="currentColor" />}
         </button>
       </div>
 
       <p
-        className={`hidden md:block fixed bottom-24 left-1/2 -translate-x-1/2 text-xs text-white/30 pointer-events-none transition-opacity duration-300 ${showControls && !isPlaying ? "opacity-100" : "opacity-0"}`}
+        className={`hidden md:block fixed bottom-24 left-1/2 -translate-x-1/2 text-xs text-white/70 font-medium pointer-events-none transition-opacity duration-300 ${showControls && !isPlaying ? "opacity-100" : "opacity-0"}`}
       >
         Space: chạy/dừng · ↑↓: tốc độ · +/−: cỡ chữ · Esc: thoát
       </p>
-    </motion.div>
+    </motion.div>,
+    document.body
   );
 }

@@ -18,6 +18,24 @@ export async function registerAction(
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
 
+  const fieldErrors: FieldErrorItem[] = [];
+  if (!name) {
+    fieldErrors.push({ field: "name", message: "Vui lòng nhập họ và tên" });
+  }
+  if (!email) {
+    fieldErrors.push({ field: "email", message: "Vui lòng nhập địa chỉ email" });
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    fieldErrors.push({ field: "email", message: "Địa chỉ email không đúng định dạng" });
+  }
+  if (!password) {
+    fieldErrors.push({ field: "password", message: "Vui lòng nhập mật khẩu" });
+  } else if (password.length < 8) {
+    fieldErrors.push({ field: "password", message: "Mật khẩu phải có tối thiểu 8 ký tự" });
+  }
+  if (fieldErrors.length > 0) {
+    return { fieldErrors };
+  }
+
   try {
     const auth = await apiFetch<AuthResponse>("/api/auth/register", {
       method: "POST",
@@ -36,6 +54,19 @@ export async function loginAction(
 ): Promise<AuthFormState> {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
+
+  const fieldErrors: FieldErrorItem[] = [];
+  if (!email) {
+    fieldErrors.push({ field: "email", message: "Vui lòng nhập địa chỉ email" });
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    fieldErrors.push({ field: "email", message: "Địa chỉ email không đúng định dạng" });
+  }
+  if (!password) {
+    fieldErrors.push({ field: "password", message: "Vui lòng nhập mật khẩu" });
+  }
+  if (fieldErrors.length > 0) {
+    return { fieldErrors };
+  }
 
   try {
     const auth = await apiFetch<AuthResponse>("/api/auth/login", {

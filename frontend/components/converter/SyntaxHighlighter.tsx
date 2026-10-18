@@ -13,14 +13,14 @@ export default function SyntaxHighlighter({ text, className = "" }: SyntaxHighli
 
   if (!text) {
     return (
-      <div className={`text-white/20 italic select-none ${className}`}>
+      <div className={`text-muted-foreground/60 italic select-none ${className}`}>
         Kết quả sẽ hiển thị ở đây...
       </div>
     );
   }
 
   // Preserve line breaks
-  const lines = splitTokensByLine(tokens, text);
+  const lines = splitTokensByLine(tokens);
 
   return (
     <div className={`whitespace-pre-wrap font-mono text-sm leading-relaxed ${className}`}>
@@ -56,7 +56,7 @@ function getTokenClass(token: Token): string {
 /**
  * Split a flat token array into lines by detecting newline characters inside text tokens.
  */
-function splitTokensByLine(tokens: Token[], _originalText: string): Token[][] {
+function splitTokensByLine(tokens: Token[]): Token[][] {
   const lines: Token[][] = [[]];
 
   for (const token of tokens) {

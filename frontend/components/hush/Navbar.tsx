@@ -2,7 +2,8 @@
 import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Music, LogOut, User as UserIcon, Menu, X } from "lucide-react";
+import Image from "next/image";
+import { LogOut, User as UserIcon, Menu, X } from "lucide-react";
 import { clsx } from "clsx";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { logoutAction } from "@/app/(auth)/actions";
@@ -103,7 +104,7 @@ export function Navbar() {
           className="flex items-center gap-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-lg px-1 py-0.5"
           aria-label="ToneShift – Trang chủ"
         >
-          <Music className="w-5 h-5 text-primary" />
+          <Image src="/logo-icon.svg" alt="" width={28} height={28} className="rounded-lg" priority />
           <span className="font-bold tracking-tight text-xl">ToneShift</span>
         </Link>
 

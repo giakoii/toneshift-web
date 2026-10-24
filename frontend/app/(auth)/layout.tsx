@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Music } from "lucide-react";
+import Image from "next/image";
 import { AuroraBackground } from "@/components/hush/AuroraBackground";
 import { StarField } from "@/components/hush/StarField";
 
@@ -16,7 +16,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           href="/"
           className="flex items-center justify-center gap-2 mb-8 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
         >
-          <Music className="w-6 h-6 text-primary" />
+          <Image src="/logo-icon.svg" alt="" width={36} height={36} className="rounded-xl" priority />
           <span className="font-bold text-2xl tracking-tight">ToneShift</span>
         </Link>
         <div className="rounded-3xl border border-border bg-card/80 backdrop-blur-xl p-8 shadow-2xl">

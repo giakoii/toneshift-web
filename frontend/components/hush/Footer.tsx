@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Music } from "lucide-react";
+import Image from "next/image";
 
 export function Footer() {
   return (
@@ -8,7 +8,7 @@ export function Footer() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 md:gap-12 mb-12">
           <div>
             <div className="flex items-center gap-2 text-foreground mb-4">
-              <Music className="w-5 h-5 text-primary" />
+              <Image src="/logo-icon.svg" alt="" width={28} height={28} className="rounded-lg" />
               <span className="font-bold tracking-tight text-xl">ToneShift</span>
             </div>
             <p className="text-muted-foreground text-sm max-w-xs leading-relaxed">

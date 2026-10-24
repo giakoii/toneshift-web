@@ -1,5 +1,6 @@
 "use client";
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Music, LogOut, User as UserIcon, Menu, X } from "lucide-react";
 import { clsx } from "clsx";
@@ -20,15 +21,79 @@ export function Navbar() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const { overflow } = document.body.style;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = overflow;
+    };
+  }, [mobileMenuOpen]);
+
   const closeMobileMenu = () => setMobileMenuOpen(false);
 
+  const mobileSheet = (
+    <div className="md:hidden fixed inset-x-0 top-[76px] bottom-0 z-40 bg-background overflow-y-auto border-t border-border px-6 py-4 space-y-3">
+      <div className="flex flex-col space-y-2">
+        <Link
+          href="/#features"
+          onClick={closeMobileMenu}
+          className="px-3 py-2 text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-card rounded-lg transition-colors"
+        >
+          Tính năng
+        </Link>
+        <Link
+          href="/#converter"
+          onClick={closeMobileMenu}
+          className="px-3 py-2 text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-card rounded-lg transition-colors"
+        >
+          Thử nghiệm
+        </Link>
+        <Link
+          href="/#workflow"
+          onClick={closeMobileMenu}
+          className="px-3 py-2 text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-card rounded-lg transition-colors"
+        >
+          Hướng dẫn
+        </Link>
+        <Link
+          href="/converter"
+          onClick={closeMobileMenu}
+          className="px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10 rounded-lg transition-colors"
+        >
+          Công cụ chuyển tone
+        </Link>
+      </div>
+
+      {status !== "authenticated" && (
+        <div className="pt-2 border-t border-border flex flex-col gap-2">
+          <Link
+            href="/login"
+            onClick={closeMobileMenu}
+            className="w-full flex items-center justify-center h-10 rounded-xl border border-border text-foreground text-sm font-semibold hover:bg-card"
+          >
+            Đăng nhập
+          </Link>
+          <Link
+            href="/register"
+            onClick={closeMobileMenu}
+            className="w-full flex items-center justify-center h-10 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:brightness-110"
+          >
+            Đăng ký
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+
   return (
+    <React.Fragment>
     <nav
       className={clsx(
         "fixed top-0 left-0 right-0 z-50 transition-all duration-300 px-6 md:px-8",
         scrolled || mobileMenuOpen
           ? "bg-background/95 backdrop-blur-md border-b border-border shadow-lg"
-          : "bg-transparent"
+          : "bg-background/40 backdrop-blur-sm"
       )}
     >
       <div className="mx-auto max-w-7xl h-[76px] flex items-center justify-between">
@@ -103,62 +168,9 @@ export function Navbar() {
           </button>
         </div>
       </div>
-
-      {/* Mobile dropdown sheet */}
-      {mobileMenuOpen && (
-        <div className="md:hidden border-t border-border py-4 space-y-3">
-          <div className="flex flex-col space-y-2">
-            <Link
-              href="/#features"
-              onClick={closeMobileMenu}
-              className="px-3 py-2 text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-card rounded-lg transition-colors"
-            >
-              Tính năng
-            </Link>
-            <Link
-              href="/#converter"
-              onClick={closeMobileMenu}
-              className="px-3 py-2 text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-card rounded-lg transition-colors"
-            >
-              Thử nghiệm
-            </Link>
-            <Link
-              href="/#workflow"
-              onClick={closeMobileMenu}
-              className="px-3 py-2 text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-card rounded-lg transition-colors"
-            >
-              Hướng dẫn
-            </Link>
-            <Link
-              href="/converter"
-              onClick={closeMobileMenu}
-              className="px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10 rounded-lg transition-colors"
-            >
-              Công cụ chuyển tone
-            </Link>
-          </div>
-
-          {status !== "authenticated" && (
-            <div className="pt-2 border-t border-border flex flex-col gap-2">
-              <Link
-                href="/login"
-                onClick={closeMobileMenu}
-                className="w-full flex items-center justify-center h-10 rounded-xl border border-border text-foreground text-sm font-semibold hover:bg-card"
-              >
-                Đăng nhập
-              </Link>
-              <Link
-                href="/register"
-                onClick={closeMobileMenu}
-                className="w-full flex items-center justify-center h-10 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:brightness-110"
-              >
-                Đăng ký
-              </Link>
-            </div>
-          )}
-        </div>
-      )}
     </nav>
+    {mobileMenuOpen ? createPortal(mobileSheet, document.body) : null}
+    </React.Fragment>
   );
 }
 

@@ -69,11 +69,6 @@ export default function GoogleButton() {
         className="flex justify-center min-h-[44px]"
         aria-busy={isPending}
       />
-      {!process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && process.env.NODE_ENV !== "production" && (
-        <p className="text-xs text-muted-foreground/75 text-center italic">
-          [Dev] Chưa cấu hình NEXT_PUBLIC_GOOGLE_CLIENT_ID
-        </p>
-      )}
     </>
   );
 }

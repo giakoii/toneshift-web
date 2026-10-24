@@ -30,7 +30,7 @@ export default function LoginForm() {
         name="email"
         type="email"
         autoComplete="email"
-        placeholder="ban@example.com"
+        placeholder="toneshift@gmail.com"
         required
         error={fieldError(state.fieldErrors, "email")}
       />

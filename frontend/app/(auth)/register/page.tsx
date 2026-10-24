@@ -13,7 +13,10 @@ export default async function RegisterPage() {
 
   return (
     <>
-      <h1 className="text-xl font-bold text-center mb-6">Tạo tài khoản</h1>
+      <div className="text-center mb-7">
+        <h1 className="text-2xl font-bold tracking-tight mb-1.5">Tạo tài khoản</h1>
+        <p className="text-sm text-muted-foreground">Bắt đầu chuyển tone bài hát miễn phí</p>
+      </div>
       <RegisterForm />
     </>
   );

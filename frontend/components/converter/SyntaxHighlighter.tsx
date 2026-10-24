@@ -46,7 +46,7 @@ function getTokenClass(token: Token): string {
     case "note":
       return "text-primary font-bold";
     case "separator":
-      return "text-muted-foreground/30";
+      return "text-muted-foreground";
     case "text":
     default:
       return "text-foreground";

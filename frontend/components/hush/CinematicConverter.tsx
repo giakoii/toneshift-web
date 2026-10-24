@@ -21,7 +21,7 @@ function TokenRenderer({ tokens }: { tokens: Token[] }) {
             token.type === "note"
               ? "text-primary font-bold"
               : token.type === "separator"
-                ? "text-foreground/30"
+                ? "text-muted-foreground"
                 : "text-foreground/70"
           }
         >

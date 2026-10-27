@@ -1,6 +1,9 @@
 package vn.toneshift.api.common.util;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -46,6 +49,24 @@ public final class HashUtils {
             return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 không khả dụng trên JVM này", e);
+        }
+    }
+
+    /**
+     * Hashes a value with a secret salt using HMAC-SHA256.
+     *
+     * @param key   the secret key / salt
+     * @param value the input value to hash
+     * @return the lowercase HMAC-SHA256 hex digest, 64 characters long
+     */
+    public static String hmacSha256Hex(String key, String value) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            SecretKeySpec secretKey = new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+            mac.init(secretKey);
+            return HexFormat.of().formatHex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+            throw new IllegalStateException("HmacSHA256 không khả dụng trên JVM này", e);
         }
     }
 }

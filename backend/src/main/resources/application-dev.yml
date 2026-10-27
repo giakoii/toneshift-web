@@ -1,4 +1,6 @@
 spring:
+  config:
+    import: "optional:file:.env[.properties]"
   datasource:
     url: jdbc:postgresql://localhost:5432/${DB_NAME:toneshift}
     username: ${DB_USERNAME:toneshift}
@@ -14,6 +16,11 @@ spring:
       mail.smtp.starttls.enable: false
 
 app:
+  security:
+    internal-secret: ${INTERNAL_API_SECRET:dev-internal-secret-min-32-chars-long}
+  analytics:
+    zone: ${ANALYTICS_ZONE:Asia/Ho_Chi_Minh}
+    hash-salt: ${ANALYTICS_HASH_SALT:dev-analytics-hash-salt-min-32-chars-long}
   public-web-url: ${PUBLIC_WEB_URL:http://localhost:3000}
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}

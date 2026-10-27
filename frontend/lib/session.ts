@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import type { AuthResponse, UserResponse } from "@/types/auth";
+import { env } from "@/lib/env";
 
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12; // khuyến nghị cho GCM
@@ -13,15 +14,13 @@ export interface SessionPayload {
 }
 
 function getSessionKey(): Buffer {
-  const secret = process.env.SESSION_SECRET;
+  // Không bao giờ fallback sang một khoá cố định: ai biết khoá đó có thể tự ký cookie session,
+  // kể cả gán role ADMIN. env.ts chỉ bỏ qua secret thiếu ở dev/build, nên phải chặn lại ở đây.
+  const secret = env.SESSION_SECRET;
   if (!secret) {
     throw new Error("Thiếu biến môi trường SESSION_SECRET");
   }
-  const key = Buffer.from(secret, "base64");
-  if (key.length !== 32) {
-    throw new Error("SESSION_SECRET phải là base64 của đúng 32 byte");
-  }
-  return key;
+  return Buffer.from(secret, "base64");
 }
 
 function encryptSession(payload: SessionPayload): string {
@@ -48,15 +47,15 @@ function decryptSession(token: string): SessionPayload | null {
     ]);
     return JSON.parse(decrypted.toString("utf8")) as SessionPayload;
   } catch {
-    // Token hỏng/sai key/hết hạn định dạng → coi như chưa đăng nhập, không throw
     return null;
   }
 }
 
 const COOKIE_NAME = "ts_session";
-const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 ngày
+const COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 ngày (bằng refresh token)
 
 export async function createSession(auth: AuthResponse): Promise<void> {
+  const cookieStore = await cookies();
   const payload: SessionPayload = {
     user: auth.user,
     accessToken: auth.accessToken,
@@ -64,24 +63,23 @@ export async function createSession(auth: AuthResponse): Promise<void> {
     refreshToken: auth.refreshToken,
   };
   const token = encryptSession(payload);
-  const store = await cookies();
-  store.set(COOKIE_NAME, token, {
+  cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: COOKIE_MAX_AGE_SECONDS,
+    maxAge: COOKIE_MAX_AGE,
   });
 }
 
 export async function getSession(): Promise<SessionPayload | null> {
-  const store = await cookies();
-  const cookie = store.get(COOKIE_NAME);
-  if (!cookie) return null;
-  return decryptSession(cookie.value);
+  const cookieStore = await cookies();
+  const token = cookieStore.get(COOKIE_NAME)?.value;
+  if (!token) return null;
+  return decryptSession(token);
 }
 
 export async function destroySession(): Promise<void> {
-  const store = await cookies();
-  store.delete(COOKIE_NAME);
+  const cookieStore = await cookies();
+  cookieStore.delete(COOKIE_NAME);
 }

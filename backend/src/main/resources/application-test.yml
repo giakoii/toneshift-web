@@ -13,17 +13,42 @@ spring:
     password: test
 
 app:
+  security:
+    internal-secret: test-internal-secret-min-32-chars-long
+  analytics:
+    zone: Asia/Ho_Chi_Minh
+    hash-salt: test-analytics-hash-salt-min-32-chars-long
   public-web-url: http://localhost:3000
   cors:
     allowed-origins: http://localhost:3000
   mail:
     from: no-reply@toneshift.test
   rate-limit:
-    # Effectively off: every test calls these endpoints from the same address, so production
-    # limits would throttle unrelated tests. RateLimitIntegrationTest sets its own low values.
+    # Effectively off: every test calls from the same address and shares the limiter of the cached
+    # Spring context, so production limits would throttle unrelated tests. Every limit is listed —
+    # one left at its default (e.g. 20 registrations/hour) fails suites that register per test.
+    # RateLimitIntegrationTest sets its own low values.
     login-per-minute: 100000
     register-per-minute: 100000
     forgot-password-per-minute: 100000
+    login-per-minute-device: 100000
+    register-per-minute-device: 100000
+    register-per-hour-ip: 100000
+    forgot-password-per-minute-device: 100000
+    oauth-per-minute-ip: 100000
+    oauth-per-minute-device: 100000
+    refresh-per-minute-ip: 100000
+    refresh-per-minute-device: 100000
+    track-per-minute-ip: 100000
+    track-per-minute-device: 100000
+    default-write-per-minute-ip: 100000
+    default-write-per-minute-device: 100000
+    default-write-per-minute-user: 100000
+    default-read-per-minute-ip: 100000
+    default-read-per-minute-device: 100000
+    default-read-per-minute-user: 100000
+    admin-analytics-per-minute-user: 100000
+    login-account-per-hour: 100000
   jwt:
     issuer: toneshift
     access-ttl: 15m

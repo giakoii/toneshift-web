@@ -15,6 +15,9 @@
 | [`04-Implementation-Checklist.md`](./04-Implementation-Checklist.md) | Checklist tuần tự Step 1 → Step 5 |
 | [`05-Testing-Plan.md`](./05-Testing-Plan.md) | Unit / Integration test và edge case |
 | [`06-Event-Design.md`](./06-Event-Design.md) | Domain event trong-process (Spring `ApplicationEventPublisher`): catalog event, transaction phase, quy ước publish/listen |
+| [`09-Visit-Analytics-Implementation-Plan.md`](./09-Visit-Analytics-Implementation-Plan.md) | Kế hoạch triển khai Module Thống kê Lượt truy cập (Analytics), DDL V3, Job dọn rác, API Admin |
+| [`10-Rate-Limit-Design.md`](./10-Rate-Limit-Design.md) | Thiết kế Rate Limit v2 (khắc phục lỗi P0, nhận diện IP/Device qua Next.js + Nginx, đa chiều IP/Device/User) |
+| [`../deployment/Environment-Variables.md`](../deployment/Environment-Variables.md) | Biến môi trường production, validate fail-fast, Docker Compose trên 1 VPS, Nginx, quản lý secret |
 
 ---
 
@@ -161,7 +164,7 @@ Cursor-based:
 | Song `title` | 1–200 |
 | Comment `content` | 1–2.000 |
 | Setlist `name` | 1–100; tối đa 100 setlist/user; tối đa 200 bài/setlist |
-| Rate limit | login 10/phút/IP, register 5/phút/IP, `POST /api/shares` 30/giờ/user, `POST /api/comments` 20/phút/user, like 60/phút/user → 429 + `Retry-After` |
+| Rate limit | Rate Limit v2 đa chiều (IP, Device, User) theo [`10-Rate-Limit-Design.md`](./10-Rate-Limit-Design.md): login 10/phút (IP/Device), register 5/phút (IP/Device) & 20/giờ (IP), track 120/phút (IP) & 60/phút (Device), ghi mặc định 120/phút (IP) & 60/phút (User) → 429 + `Retry-After` |
 
 ---
 

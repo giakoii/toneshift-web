@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import Toaster from "@/components/ui/Toaster";
 import { AuthProvider } from "@/components/auth/AuthProvider";
+import VisitTracker from "@/components/analytics/VisitTracker";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   variable: "--font-plus-jakarta",
@@ -28,6 +29,7 @@ export default function RootLayout({
     >
       <body className="bg-background text-foreground overflow-x-hidden font-sans relative selection:bg-primary/30">
         <AuthProvider>{children}</AuthProvider>
+        <VisitTracker />
         <Toaster />
       </body>
     </html>

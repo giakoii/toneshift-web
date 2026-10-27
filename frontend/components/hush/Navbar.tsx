@@ -3,7 +3,7 @@ import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
-import { LogOut, User as UserIcon, Menu, X } from "lucide-react";
+import { LogOut, User as UserIcon, Menu, X, BarChart3 } from "lucide-react";
 import { clsx } from "clsx";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { logoutAction } from "@/app/(auth)/actions";
@@ -64,6 +64,16 @@ export function Navbar() {
         >
           Công cụ chuyển tone
         </Link>
+        {user?.role === "ADMIN" && (
+          <Link
+            href="/admin/analytics"
+            onClick={closeMobileMenu}
+            className="px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10 rounded-lg transition-colors flex items-center gap-2"
+          >
+            <BarChart3 className="w-4 h-4" />
+            Thống kê truy cập (Admin)
+          </Link>
+        )}
       </div>
 
       {status !== "authenticated" && (
@@ -133,7 +143,7 @@ export function Navbar() {
               >
                 Chuyển Tone
               </Link>
-              <UserMenu name={user.name} image={user.image} />
+              <UserMenu name={user.name} image={user.image} role={user.role} />
             </div>
           ) : (
             <div className="flex items-center gap-3">
@@ -156,7 +166,7 @@ export function Navbar() {
         {/* Mobile menu button */}
         <div className="flex md:hidden items-center gap-2">
           {status === "authenticated" && user && (
-            <UserMenu name={user.name} image={user.image} />
+            <UserMenu name={user.name} image={user.image} role={user.role} />
           )}
           <button
             type="button"
@@ -175,7 +185,7 @@ export function Navbar() {
   );
 }
 
-function UserMenu({ name, image }: { name: string; image: string | null }) {
+function UserMenu({ name, image, role }: { name: string; image: string | null; role?: string }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -202,6 +212,16 @@ function UserMenu({ name, image }: { name: string; image: string | null }) {
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div className="absolute right-0 mt-2 w-48 rounded-xl border border-border bg-card shadow-2xl z-50 py-1">
+            {role === "ADMIN" && (
+              <Link
+                href="/admin/analytics"
+                onClick={() => setOpen(false)}
+                className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-foreground hover:bg-background/60 transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:bg-background/80 border-b border-border/50"
+              >
+                <BarChart3 className="w-4 h-4 text-primary" />
+                Thống kê truy cập
+              </Link>
+            )}
             <form action={logoutAction}>
               <button
                 type="submit"

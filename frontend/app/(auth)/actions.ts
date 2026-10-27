@@ -110,6 +110,12 @@ export async function logoutAction(): Promise<void> {
 // Gộp xử lý lỗi dùng chung cho 3 action phía trên
 function toFormState(e: unknown): AuthFormState {
   if (e instanceof ApiError) {
+    if (e.code === "RATE_LIMITED" && e.retryAfterSeconds) {
+      return {
+        error: `Bạn đã thao tác quá nhiều lần. Vui lòng thử lại sau ${e.retryAfterSeconds} giây.`,
+        fieldErrors: e.fieldErrors,
+      };
+    }
     return { error: e.message, fieldErrors: e.fieldErrors };
   }
   return { error: "Không thể kết nối máy chủ, vui lòng thử lại" };

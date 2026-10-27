@@ -1,7 +1,17 @@
 # 01 – API Contract (FE ↔ BE)
 
 > Nguồn sự thật cho tích hợp. Quy ước chung (error format, pagination, header, giới hạn) xem [`00-Backend-Overview.md`](./00-Backend-Overview.md) mục 5.
-> Ký hiệu Auth: 🌐 public · 🔓 public nhưng dùng token nếu có · 🔒 yêu cầu đăng nhập · 🛡️ Admin.
+> Ký hiệu Auth: 🌐 public · 🔓 public nhưng dùng token nếu có · 🔒 yêu cầu đăng nhập · 🛡️ Admin · 🔑 Yêu cầu secret nội bộ (Next.js BFF gọi Spring Boot).
+
+## Header nội bộ (Next.js BFF ↔ Spring Boot)
+
+Mọi lời gọi từ Server Actions và BFF Route của Next.js (`frontend/lib/api-client.ts`) sang Spring Boot đều tự động đính kèm 3 headers:
+
+| Header | Bắt buộc | Mô tả |
+|---|---|---|
+| `X-Internal-Secret` | Khi gọi `/api/internal/**` hoặc chuyển tiếp IP/Device | Chuỗi bí mật nội bộ (`INTERNAL_API_SECRET`), dùng để BE xác thực request đến từ Next.js container hợp lệ. |
+| `X-Client-IP` | Khuyên dùng | Địa chỉ IP thật của người dùng do Nginx ghi đè chuyển tiếp sang. BE chỉ tin khi `X-Internal-Secret` đúng. |
+| `X-Device-Id` | Khuyên dùng | UUID thiết bị ẩn danh lấy từ cookie `ts_did` để BE nhận diện Device trong Rate Limit và Analytics. |
 
 ## Mã lỗi (`code`) dùng chung
 
@@ -322,7 +332,9 @@ Chỉ chủ. **204**. Lỗi: 401, 404.
 
 ---
 
-## 8. Admin – Feature 02
+## 8. Admin & Analytics – Feature 02, Feature 10
+
+### 8.1 Quản trị nội dung & Người dùng (Feature 02)
 
 | Method & URL | Auth | Mô tả | Thành công |
 |---|---|---|---|
@@ -332,6 +344,15 @@ Chỉ chủ. **204**. Lỗi: 401, 404.
 | `POST /api/admin/users/{id}/unblock` | 🛡️ | Mở khoá | **204** |
 
 Admin không thể khoá chính mình hoặc admin khác (422 `FORBIDDEN_OPERATION`). Lỗi chung: 401, 403, 404.
+
+### 8.2 Thống kê Lượt truy cập (Visit Analytics – Feature 10)
+> Chi tiết thiết kế xem [`09-Visit-Analytics-Implementation-Plan.md`](./09-Visit-Analytics-Implementation-Plan.md).
+
+| Method & URL | Auth | Mô tả | Thành công |
+|---|---|---|---|
+| `POST /api/internal/analytics/page-views` | 🔑 | Ghi nhận lượt xem trang từ Next.js BFF (`{ "path": "/converter" }`). Yêu cầu `X-Internal-Secret`. Sai/thiếu secret trả **404**. | **204** |
+| `GET /api/admin/analytics/visits?from=YYYY-MM-DD&to=YYYY-MM-DD` | 🛡️ | Thống kê Page Views và Unique Visitors theo ngày (mặc định 30 ngày, tối đa 366 ngày). Zero-filling ngày trống. | **200** `VisitStatsResponse` |
+| `GET /api/admin/analytics/top-pages?from=YYYY-MM-DD&to=YYYY-MM-DD&limit=20` | 🛡️ | Danh sách các trang được xem nhiều nhất (mặc định limit 20, max 50). | **200** `TopPagesResponse` |
 
 ---
 
@@ -358,6 +379,13 @@ export interface CommentResponse { id: string; songId: string; parentId: string 
   user: UserRef | null; likes: number; isLiked: boolean; repliesCount: number; edited: boolean; createdAt: string; updatedAt: string }
 export interface ShareView { uniqueCode: string; song: { id?: string; title: string; artist: string | null; content: string; originalKey: MusicalKey; tone: MusicalKey; updatedAt: string };
   owner: { name: string }; permissions: { canEdit: boolean; canCopy: boolean }; settings: { allowCopy: boolean } }
+
+// Types cho Feature 10 – Visit Analytics
+export interface DailyStatItem { date: string; pageViews: number; uniqueVisitors: number }
+export interface VisitTotals { totalPageViews: number; totalUniqueVisitors: number; averageViewsPerDay: number }
+export interface VisitStatsResponse { from: string; to: string; zone: string; totals: VisitTotals; days: DailyStatItem[] }
+export interface TopPageItem { path: string; pageViews: number; percentage: number }
+export interface TopPagesResponse { pages: TopPageItem[] }
 ```
 
 ---

@@ -1,0 +1,7 @@
+node_modules
+.next
+.git
+*.log
+# Mọi file env (kể cả .env, .env.production): secret chỉ được truyền lúc runtime
+.env*
+!.env.example

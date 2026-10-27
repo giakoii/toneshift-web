@@ -87,7 +87,7 @@ Mục bên dưới giữ nguyên làm tài liệu tham khảo cho các module sa
 - [ ] `GlobalExceptionHandler` đầy đủ bảng mục 12 (`03-Class-Design.md`), mọi lỗi cùng `ErrorResponse`
 - [ ] `SecurityConfig`: rule public/authenticated/admin; `AuthenticationEntryPoint` & `AccessDeniedHandler` trả `ErrorResponse` JSON (không HTML mặc định)
 - [ ] `OptionalBearerTokenResolver`: route public + token hỏng → guest
-- [ ] `RateLimitFilter` (Bucket4j): key theo IP (auth) / userId (comment, like, share); trả 429 + `Retry-After`
+- [ ] `RateLimitFilter` (Bucket4j): nâng cấp lên Rate limit v2 đa chiều IP, Device, User theo [`10-Rate-Limit-Design.md`](./10-Rate-Limit-Design.md) (sửa lỗi P0 không chuyển tiếp IP từ Next.js Server Actions)
 - [ ] Kiểm tra `status=BLOCKED` khi refresh/login
 - [ ] Security headers (`X-Content-Type-Options`, `Referrer-Policy`), HSTS ở proxy
 - [ ] Dọn dẹp scheduled jobs (`RefreshToken`, `Idempotency`, soft-deleted songs)
@@ -100,6 +100,29 @@ Mục bên dưới giữ nguyên làm tài liệu tham khảo cho các module sa
 - [ ] NextAuth Credentials/Google gọi `/api/auth/*`
 - [ ] Contract test (Schemathesis hoặc Postman collection) chạy trên staging
 - [ ] Cập nhật checkbox trong `docs/features/*.md` phần Development Checklist
+
+## Step 7 – Rate Limit v2 (Khắc phục lỗi P0 & Giới hạn Đa chiều)
+> Chi tiết thiết kế và kế hoạch triển khai xem [`10-Rate-Limit-Design.md`](./10-Rate-Limit-Design.md).
+
+- [ ] Tạo `ClientContext` & `ClientContextFilter` (`@Order(Ordered.HIGHEST_PRECEDENCE + 5)`): Xác thực `X-Internal-Secret` bằng `MessageDigest.isEqual`, trích xuất `X-Client-IP` và validate UUID `X-Device-Id`.
+- [ ] Xây dựng module `vn.toneshift.api.common.ratelimit`: `RateLimitProperties`, `RateLimiter` service (Bucket4j in-memory + LRU Map 10.000 keys).
+- [ ] Thay thế `RateLimitFilter` cũ thành filter kiểm tra 2 chiều: IP & Device (chạy trước security chain).
+- [ ] Thêm `UserRateLimitFilter` vào Spring Security chain (sau `BearerTokenAuthenticationFilter`): kiểm tra User dimension cho người dùng đã đăng nhập.
+- [ ] Triển khai `LoginAttemptGuard` trong `AuthService.login()`: khóa brute-force theo `hash(email)`, tối đa 20 lần thử sai/giờ.
+- [ ] Cập nhật `RateLimitIntegrationTest` phủ các kịch bản: IP giả mạo bị bỏ qua, 2 client qua Next có bucket riêng, device limit, khóa tài khoản.
+
+## Step 8 – Visit Analytics (Thống kê Lượt truy cập theo Ngày)
+> Chi tiết thiết kế và kế hoạch triển khai xem [`09-Visit-Analytics-Implementation-Plan.md`](./09-Visit-Analytics-Implementation-Plan.md).
+
+- [ ] Viết migration Flyway `V3__visit_analytics.sql`: tạo 3 bảng `daily_visit_stats`, `daily_page_views`, `daily_visitors` (lấy số version kế tiếp lúc triển khai).
+- [ ] Tạo module `vn.toneshift.api.analytics`: config `AnalyticsProperties`, DTOs, entities, repositories với atomic native upsert (`ON CONFLICT DO UPDATE`).
+- [ ] Triển khai `PathNormalizer`: gom route động (`/s/:code`, `/community/:slug`), giới hạn 500 path/ngày.
+- [ ] Triển khai `VisitTrackingService`: debounce 30s (`tryGate`), hash HMAC-SHA256 danh tính visitor, atomic upsert trong transaction.
+- [ ] Triển khai `AnalyticsQueryService`: truy vấn dữ liệu cho admin, zero-filling ngày thiếu trong khoảng `[from, to]`.
+- [ ] Triển khai `AnalyticsCleanupJob`: scheduled job dọn dẹp `daily_visitors` cũ hơn 3 ngày theo mẫu `TokenCleanupJob`.
+- [ ] Tạo `InternalAnalyticsController` (`POST /api/internal/analytics/page-views`) và `AdminAnalyticsController` (`GET /api/admin/analytics/*`).
+- [ ] Cập nhật `PublicEndpoints.java` cho phép route nội bộ đi qua Security chain để filter kiểm tra secret.
+- [ ] Integration test: kiểm tra ghi nhận page view, khử trùng visitor trong ngày, phân quyền admin, dọn dẹp định kỳ.
 
 ---
 

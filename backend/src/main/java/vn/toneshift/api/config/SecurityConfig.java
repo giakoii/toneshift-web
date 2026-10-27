@@ -1,6 +1,7 @@
 package vn.toneshift.api.config;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -11,8 +12,10 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import vn.toneshift.api.common.ratelimit.UserRateLimitFilter;
 import vn.toneshift.api.security.CustomAccessDeniedHandler;
 import vn.toneshift.api.security.CustomAuthEntryPoint;
 import vn.toneshift.api.security.JwtAuthConverter;
@@ -35,6 +38,7 @@ public class SecurityConfig {
     private final OptionalBearerTokenResolver bearerTokenResolver;
     private final CustomAuthEntryPoint authEntryPoint;
     private final CustomAccessDeniedHandler accessDeniedHandler;
+    private final UserRateLimitFilter userRateLimitFilter;
 
     /**
      * Builds the security filter chain.
@@ -63,12 +67,29 @@ public class SecurityConfig {
                         .jwt(jwt -> jwt
                                 .decoder(jwtDecoder)
                                 .jwtAuthenticationConverter(jwtAuthConverter)))
+                .addFilterAfter(userRateLimitFilter, BearerTokenAuthenticationFilter.class)
                 // Also set on the chain itself: the resource server only installs its entry point for
                 // its own failures, so path-based denials would otherwise fall back to the defaults.
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(authEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler));
         return http.build();
+    }
+
+    /**
+     * Keeps Spring Boot from also registering {@link UserRateLimitFilter} as a plain servlet filter.
+     *
+     * <p>Every {@code Filter} bean is auto-registered with the container. Outside the security chain
+     * the filter would see no authentication, so it must only run where {@link #filterChain} adds it.
+     *
+     * @param filter the filter bean
+     * @return a disabled registration for it
+     */
+    @Bean
+    public FilterRegistrationBean<UserRateLimitFilter> userRateLimitFilterRegistration(UserRateLimitFilter filter) {
+        FilterRegistrationBean<UserRateLimitFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     /**

@@ -77,6 +77,20 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles rate limit violations, adding the Retry-After header.
+     *
+     * @param ex      the rate limited exception
+     * @param request the current HTTP request
+     * @return the RATE_LIMITED error response with Retry-After header
+     */
+    @ExceptionHandler(RateLimitedException.class)
+    public ResponseEntity<ErrorResponse> handleRateLimited(RateLimitedException ex, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(ex.retryAfterSeconds()))
+                .body(ErrorResponse.of(ex.code(), ex.getMessage(), request.getRequestURI(), traceId()));
+    }
+
+    /**
      * Handles business exceptions using the status and code they carry.
      *
      * @param ex      the business exception

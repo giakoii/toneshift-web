@@ -74,6 +74,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final UserMapper userMapper;
+    private final LoginAttemptGuard loginAttemptGuard;
 
     /**
      * Hash compared against when no real one is available, so a failed sign-in costs the same
@@ -125,15 +126,19 @@ public class AuthService {
     @Transactional
     public AuthResponse login(LoginRequest request, String userAgent) {
         String email = normalizeEmail(request.email());
+        loginAttemptGuard.checkAllowed(email);
+
         Optional<User> found = users.findByEmail(email);
         if (found.isEmpty() || !found.get().hasPassword()) {
             // Compare against the decoy so the response time does not reveal that the account is
             // missing, or that it can only sign in through a provider.
             passwordEncoder.matches(request.password(), dummyPasswordHash);
+            loginAttemptGuard.recordFailure(email);
             throw new UnauthorizedException(ErrorCode.INVALID_CREDENTIALS);
         }
         User user = found.get();
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            loginAttemptGuard.recordFailure(email);
             throw new UnauthorizedException(ErrorCode.INVALID_CREDENTIALS);
         }
         // Checked after the password on purpose: reporting a blocked account to anyone who guesses
@@ -141,6 +146,7 @@ public class AuthService {
         if (user.isBlocked()) {
             throw new ForbiddenException(ErrorCode.ACCOUNT_BLOCKED);
         }
+        loginAttemptGuard.recordSuccess(email);
         return issueTokens(user, userAgent);
     }
 

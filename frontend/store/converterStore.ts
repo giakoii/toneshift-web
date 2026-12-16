@@ -1,49 +1,118 @@
 import { create } from "zustand";
-import { transposeText } from "@/lib/transpose";
+import { detectKey } from "@/lib/detect-key";
+import type { KeyMode } from "@/lib/key-spelling";
+import { parseTokens, transposeParsedTokens, type Token } from "@/lib/transpose";
 
 export const MAX_INPUT_LENGTH = 50_000;
 
 interface ConverterStore {
   inputText: string;
+  inputTokens: Token[];
   outputText: string;
   fromKey: string;
+  fromMode: KeyMode | null;
   toKey: string;
+  autoSource: boolean;
+  detection: ReturnType<typeof detectKey> | null;
   setInputText: (text: string) => void;
   setFromKey: (key: string) => void;
+  setFromMode: (mode: KeyMode | null) => void;
+  applySourceSuggestion: (key: string, mode: KeyMode | null) => void;
+  setAutoSource: (enabled: boolean) => void;
   setToKey: (key: string) => void;
+  swapKeys: () => void;
   clearAll: () => void;
 }
 
 // Recompute output whenever input or keys change
-function computeOutput(input: string, from: string, to: string): string {
-  if (!input.trim() || input.length > MAX_INPUT_LENGTH) return "";
-  return transposeText(input, from, to);
+function computeOutput(tokens: Token[], from: string, to: string, mode: KeyMode | null): string {
+  return transposeParsedTokens(tokens, from, to, mode).map((token) => token.value).join("");
+}
+
+function automaticSource(current: string, detection: ConverterStore["detection"]) {
+  return {
+    fromKey: detection?.autoTonic ?? current,
+    fromMode: detection?.autoTonic ? detection.mode : null,
+  };
+}
+
+function manualSource(state: ConverterStore, fromKey: string, fromMode: KeyMode | null) {
+  return {
+    autoSource: false,
+    fromKey,
+    fromMode,
+    outputText: computeOutput(state.inputTokens, fromKey, state.toKey, fromMode),
+  };
 }
 
 export const useConverterStore = create<ConverterStore>((set) => ({
   inputText: "",
+  inputTokens: [],
   outputText: "",
   fromKey: "C",
+  fromMode: null,
   toKey: "G",
+  autoSource: true,
+  detection: null,
 
   setInputText: (text) =>
-    set((state) => ({
-      inputText: text,
-      outputText: computeOutput(text, state.fromKey, state.toKey),
-    })),
+    set((state) => {
+      const canAnalyse = text.length <= MAX_INPUT_LENGTH && Boolean(text.trim());
+      const inputTokens = canAnalyse ? parseTokens(text) : [];
+      const detection = canAnalyse ? detectKey(text, inputTokens) : null;
+      const source = state.autoSource
+        ? automaticSource(state.fromKey, detection)
+        : { fromKey: state.fromKey, fromMode: state.fromMode };
+      return {
+        inputText: text,
+        inputTokens,
+        detection,
+        ...source,
+        outputText: computeOutput(inputTokens, source.fromKey, state.toKey, source.fromMode),
+      };
+    }),
 
   setFromKey: (key) =>
-    set((state) => ({
-      fromKey: key,
-      outputText: computeOutput(state.inputText, key, state.toKey),
-    })),
+    set((state) => manualSource(state, key, key === state.fromKey ? state.fromMode : null)),
+
+  setFromMode: (mode) =>
+    set((state) => manualSource(state, state.fromKey, mode)),
+
+  applySourceSuggestion: (key, mode) =>
+    set((state) => manualSource(state, key, mode)),
+
+  setAutoSource: (enabled) =>
+    set((state) => {
+      if (!enabled) return { autoSource: false };
+      const source = automaticSource(state.fromKey, state.detection);
+      return {
+        autoSource: true,
+        ...source,
+        outputText: computeOutput(state.inputTokens, source.fromKey, state.toKey, source.fromMode),
+      };
+    }),
 
   setToKey: (key) =>
     set((state) => ({
       toKey: key,
-      outputText: computeOutput(state.inputText, state.fromKey, key),
+      outputText: computeOutput(state.inputTokens, state.fromKey, key, state.fromMode),
+    })),
+
+  swapKeys: () =>
+    set((state) => ({
+      autoSource: false,
+      fromKey: state.toKey,
+      fromMode: null,
+      toKey: state.fromKey,
+      outputText: computeOutput(state.inputTokens, state.toKey, state.fromKey, null),
     })),
 
   clearAll: () =>
-    set({ inputText: "", outputText: "", fromKey: "C", toKey: "G" }),
+    set((state) => ({
+      inputText: "",
+      inputTokens: [],
+      outputText: "",
+      detection: null,
+      ...(state.autoSource ? { fromKey: "C", fromMode: null } : {}),
+    })),
 }));

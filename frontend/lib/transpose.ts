@@ -1,4 +1,5 @@
 import { CHROMATIC_SCALE, FLAT_ALIASES } from "@/constants/musical-keys";
+import { getKeySpelling, type KeyMode } from "@/lib/key-spelling";
 
 export interface Token {
   type: "note" | "text" | "separator";
@@ -24,12 +25,17 @@ const ci = (word: string) =>
 
 const VIET_ROOT = ["Sol", "Đô", "Đo", "Dô", "Do", "Rê", "Re", "Mi", "Fa", "La", "Si"].map(ci).join("|");
 const ROOT = `(?:${VIET_ROOT}|[A-Ga-g])`;
-const ACCIDENTAL = "[#b♯♭]";
+const ACCIDENTAL = "(?:[#♯]{1,2}|[b♭]{1,2})";
 const QUALITY = "(?:maj|min|dim|aug|sus|add|m|M|\\d+|[#b♯♭+°ø]|\\([^()\\s]*\\))*";
 const CHORD_RE = new RegExp(
   `^(${ROOT})(${ACCIDENTAL}?)(${QUALITY})(?:([/⁄∕])(${ROOT})(${ACCIDENTAL}?))?$`,
   "u",
 );
+const KEY_DIRECTIVE_RE = new RegExp(
+  `^(\\s*\\{\\s*(?:key\\s*:\\s*|meta\\s*:\\s*key\\s+))([A-Ga-g]${ACCIDENTAL}?)(?:\\s*(minor|min|m|major|maj))?\\s*\\}\\s*$`,
+  "iu",
+);
+const CHORDPRO_DIRECTIVE_RE = /^\s*\{\s*[a-z_][\w-]*\s*(?::[^}\r\n]*)?\}\s*$/i;
 
 // Plain note names can be lyric syllables in any case, e.g. "La La La".
 const PLAIN_SOLFEGE = /^(?:do|re|mi|fa|sol|la|si)b?$/i;
@@ -75,9 +81,31 @@ function rootToPc(root: string): number {
 }
 
 function accidentalValue(acc: string): number {
-  if (acc === "#" || acc === "♯") return 1;
-  if (acc === "b" || acc === "♭") return -1;
+  if (acc.startsWith("#") || acc.startsWith("♯")) return acc.length;
+  if (acc.startsWith("b") || acc.startsWith("♭")) return -acc.length;
   return 0;
+}
+
+export function readNote(symbol: string) {
+  const match = CHORD_RE.exec(symbol);
+  if (!match) return null;
+  const [, root, accidental, quality, , bass] = match;
+  return {
+    pitchClass: (rootToPc(root) + accidentalValue(accidental) + 12) % 12,
+    quality,
+    solfege: !/^[A-Ga-g]$/.test(root),
+    hasBass: Boolean(bass),
+  };
+}
+
+export function readKeyDirective(line: string) {
+  const match = KEY_DIRECTIVE_RE.exec(line);
+  if (!match) return null;
+  const [, prefix, root, suffix] = match;
+  const note = readNote(root);
+  if (!note) return null;
+  const mode: KeyMode = suffix !== "M" && /^m(?:in(?:or)?)?$/i.test(suffix ?? "") ? "minor" : "major";
+  return { pitchClass: note.pitchClass, mode, start: prefix.length, end: prefix.length + root.length };
 }
 
 function ownVietStyle(root: string): VietStyle | null {
@@ -121,15 +149,14 @@ function formatRoot(
   root: string,
   acc: string,
   semitones: number,
-  preferFlats: boolean,
+  spell: (pitchClass: number) => string,
   docStyle: VietStyle,
 ): string {
-  const pc = (((rootToPc(root) + accidentalValue(acc) + semitones) % 12) + 12) % 12;
-  const unicode = acc === "♯" || acc === "♭";
-  const note = (preferFlats ? FLAT_NAMES : SHARP_NAMES)[pc];
+  const pc = (rootToPc(root) + accidentalValue(acc) + semitones + 12) % 12;
+  const note = spell(pc);
   const letter = note[0];
-  let accOut = note.length > 1 ? note[1] : "";
-  if (unicode && accOut) accOut = accOut === "#" ? "♯" : "♭";
+  let accOut = note.slice(1);
+  if (/[♯♭]/.test(acc)) accOut = accOut.replace(/#/g, "♯").replace(/b/g, "♭");
 
   if (/^[A-Ga-g]$/.test(root)) return applyCase(letter, root) + accOut;
 
@@ -137,12 +164,17 @@ function formatRoot(
   return applyCase(VIET_NAME[letter][style], root) + accOut;
 }
 
-function transposeChord(chord: string, semitones: number, preferFlats: boolean, docStyle: VietStyle): string {
+function transposeChord(
+  chord: string,
+  semitones: number,
+  spell: (pitchClass: number) => string,
+  docStyle: VietStyle,
+): string {
   const m = CHORD_RE.exec(chord);
   if (!m) return chord;
   const [, root, acc, quality, slash, bass, bassAcc] = m;
-  let out = formatRoot(root, acc, semitones, preferFlats, docStyle) + quality;
-  if (bass) out += slash + formatRoot(bass, bassAcc ?? "", semitones, preferFlats, docStyle);
+  let out = formatRoot(root, acc, semitones, spell, docStyle) + quality;
+  if (bass) out += slash + formatRoot(bass, bassAcc ?? "", semitones, spell, docStyle);
   return out;
 }
 
@@ -211,6 +243,10 @@ function scanAnnotation(inner: string, offset: number): Span[] {
 /** Use explicit chord markers first and require stronger evidence for bare notes in lyrics. */
 function scanLine(line: string): Span[] {
   if (TAB_LINE.test(line)) return [];
+  if (CHORDPRO_DIRECTIVE_RE.test(line)) {
+    const key = readKeyDirective(line);
+    return key ? [{ start: key.start, end: key.end }] : [];
+  }
 
   const explicit: Span[] = [];
   const unmarked: { text: string; offset: number }[] = [];
@@ -277,7 +313,7 @@ function pushTextTokens(tokens: Token[], segment: string) {
   }
 }
 
-function tokenize(text: string, transform?: (chord: string) => string): Token[] {
+function tokenize(text: string): Token[] {
   const spans: Span[] = [];
   let offset = 0;
   for (const line of text.split("\n")) {
@@ -290,19 +326,22 @@ function tokenize(text: string, transform?: (chord: string) => string): Token[] 
   for (const span of spans) {
     if (span.start > last) pushTextTokens(tokens, text.slice(last, span.start));
     const chord = text.slice(span.start, span.end);
-    tokens.push({ type: "note", value: transform ? transform(chord) : chord });
+    tokens.push({ type: "note", value: chord });
     last = span.end;
   }
   if (last < text.length) pushTextTokens(tokens, text.slice(last));
   return tokens;
 }
 
-function makeTransform(text: string, fromKey: string, toKey: string): ((chord: string) => string) | undefined {
-  const semitones = getSemitones(fromKey, toKey);
-  if (semitones === 0) return undefined;
-  const preferFlats = FLAT_TARGET_KEYS.has(FLAT_ALIASES[toKey] ?? toKey);
-  const docStyle = detectDocStyle(tokenize(text).filter((t) => t.type === "note").map((t) => t.value));
-  return (chord) => transposeChord(chord, semitones, preferFlats, docStyle);
+function transposeTokens(tokens: Token[], semitones: number, toKey: string, mode: KeyMode | null): Token[] {
+  const target = mode ? getKeySpelling(toKey, mode) : null;
+  const preferFlats = target?.prefersFlats ?? FLAT_TARGET_KEYS.has(FLAT_ALIASES[toKey] ?? toKey);
+  const fallback = preferFlats ? FLAT_NAMES : SHARP_NAMES;
+  const spell = (pc: number) => target?.notes.get(pc) ?? fallback[pc];
+  const docStyle = detectDocStyle(tokens.filter((token) => token.type === "note").map((token) => token.value));
+  return tokens.map((token) => token.type === "note"
+    ? { ...token, value: transposeChord(token.value, semitones, spell, docStyle) }
+    : token);
 }
 
 /**
@@ -315,17 +354,30 @@ export function parseTokens(text: string): Token[] {
 /**
  * Transpose all chords in a text from one key to another.
  */
-export function transposeText(text: string, fromKey: string, toKey: string): string {
-  const transform = makeTransform(text, fromKey, toKey);
-  if (!transform) return text;
-  return tokenize(text, transform)
+export function transposeText(text: string, fromKey: string, toKey: string, mode: KeyMode | null = null): string {
+  const semitones = getSemitones(fromKey, toKey);
+  if (semitones === 0) return text;
+  return transposeTokens(parseTokens(text), semitones, toKey, mode)
     .map((t) => t.value)
     .join("");
 }
 
-/**
- * Transpose and parse in one step (convenience for highlighted output).
- */
-export function transposeAndParse(text: string, fromKey: string, toKey: string): Token[] {
-  return tokenize(text, makeTransform(text, fromKey, toKey));
+export function transposeParsedTokens(
+  tokens: Token[],
+  fromKey: string,
+  toKey: string,
+  mode: KeyMode | null = null,
+): Token[] {
+  const semitones = getSemitones(fromKey, toKey);
+  return semitones === 0 ? tokens : transposeTokens(tokens, semitones, toKey, mode);
+}
+
+/** Transpose and parse in one step (convenience for highlighted output). */
+export function transposeAndParse(
+  text: string,
+  fromKey: string,
+  toKey: string,
+  mode: KeyMode | null = null,
+): Token[] {
+  return transposeParsedTokens(parseTokens(text), fromKey, toKey, mode);
 }

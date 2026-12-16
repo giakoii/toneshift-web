@@ -1,6 +1,7 @@
 "use client";
 
-import { CHROMATIC_SCALE, KEY_DISPLAY_NAMES } from "@/constants/musical-keys";
+import { CHROMATIC_SCALE } from "@/constants/musical-keys";
+import { formatKeyLabel } from "@/lib/key-spelling";
 import { useConverterStore } from "@/store/converterStore";
 import { ChevronDown } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -11,6 +12,7 @@ interface KeySelectorProps {
 
 export default function KeySelector({ variant }: KeySelectorProps) {
   const fromKey = useConverterStore((s) => s.fromKey);
+  const mode = useConverterStore((s) => s.fromMode);
   const toKey = useConverterStore((s) => s.toKey);
   const setFromKey = useConverterStore((s) => s.setFromKey);
   const setToKey = useConverterStore((s) => s.setToKey);
@@ -18,22 +20,23 @@ export default function KeySelector({ variant }: KeySelectorProps) {
   const value = variant === "from" ? fromKey : toKey;
   const onChange = variant === "from" ? setFromKey : setToKey;
   const label = variant === "from" ? "Tone gốc" : "Tone đích";
-  const displayValue = KEY_DISPLAY_NAMES[CHROMATIC_SCALE.indexOf(value)];
+  const displayValue = formatKeyLabel(value, mode);
+  const id = `key-selector-${variant}`;
 
   return (
     <div className="flex items-center gap-2">
-      <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider shrink-0">
+      <label htmlFor={id} className="text-xs font-semibold text-muted-foreground uppercase tracking-wider shrink-0">
         {label}
-      </span>
+      </label>
       <div className="relative overflow-hidden rounded-xl">
         <select
-          id={`key-selector-${variant}`}
+          id={id}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className={`
             appearance-none cursor-pointer relative z-10
             pl-3 pr-8 py-2
-            w-[108px] min-w-[108px]
+            w-36
             rounded-xl text-sm font-semibold
             bg-white/[0.07] border border-white/[0.1]
             text-transparent
@@ -42,9 +45,9 @@ export default function KeySelector({ variant }: KeySelectorProps) {
             transition-colors duration-200
           `}
         >
-          {CHROMATIC_SCALE.map((key, i) => (
+          {CHROMATIC_SCALE.map((key) => (
             <option key={key} value={key} className="bg-card text-foreground">
-              {KEY_DISPLAY_NAMES[i]}
+              {formatKeyLabel(key, mode)}
             </option>
           ))}
         </select>
@@ -53,7 +56,7 @@ export default function KeySelector({ variant }: KeySelectorProps) {
         <div className="pointer-events-none absolute inset-y-0 left-3 right-8 flex items-center justify-start z-0 overflow-hidden">
           <AnimatePresence mode="popLayout">
             <motion.span
-              key={value}
+              key={displayValue}
               initial={{ y: -20, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 20, opacity: 0 }}

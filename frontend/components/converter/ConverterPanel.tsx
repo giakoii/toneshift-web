@@ -1,35 +1,24 @@
 "use client";
 
-import { useMemo } from "react";
 import { useConverterStore, MAX_INPUT_LENGTH } from "@/store/converterStore";
-import { parseTokens } from "@/lib/transpose";
 import KeySelector from "@/components/converter/KeySelector";
+import SourceKeyControls from "@/components/converter/SourceKeyControls";
 import SyntaxHighlighter from "@/components/converter/SyntaxHighlighter";
 import ActionBar from "@/components/converter/ActionBar";
 import { ArrowRightLeft, AlertCircle, Info } from "lucide-react";
 
 export default function ConverterPanel() {
   const inputText = useConverterStore((s) => s.inputText);
+  const inputTokens = useConverterStore((s) => s.inputTokens);
   const outputText = useConverterStore((s) => s.outputText);
   const setInputText = useConverterStore((s) => s.setInputText);
   const fromKey = useConverterStore((s) => s.fromKey);
   const toKey = useConverterStore((s) => s.toKey);
-  const setFromKey = useConverterStore((s) => s.setFromKey);
-  const setToKey = useConverterStore((s) => s.setToKey);
+  const swapKeys = useConverterStore((s) => s.swapKeys);
 
   const overLimit = inputText.length > MAX_INPUT_LENGTH;
-  const hasChords = useMemo(
-    () => !inputText.trim() || overLimit || parseTokens(inputText).some((t) => t.type === "note"),
-    [inputText, overLimit],
-  );
+  const hasChords = inputTokens.some((token) => token.type === "note");
   const sameKey = fromKey === toKey;
-
-  const handleSwapKeys = () => {
-    const oldFrom = fromKey;
-    const oldTo = toKey;
-    setFromKey(oldTo);
-    setToKey(oldFrom);
-  };
 
   return (
     <section className="w-full max-w-5xl mx-auto px-4">
@@ -44,11 +33,11 @@ export default function ConverterPanel() {
       </div>
 
       {/* Key selectors row */}
-      <div className="flex items-center justify-center gap-4 mb-8 flex-wrap">
+      <div className="mb-3 flex flex-wrap items-center justify-center gap-4">
         <KeySelector variant="from" />
 
         <button
-          onClick={handleSwapKeys}
+          onClick={swapKeys}
           aria-label="Đổi chiều tone"
           className="
             flex items-center justify-center
@@ -65,6 +54,7 @@ export default function ConverterPanel() {
 
         <KeySelector variant="to" />
       </div>
+      <SourceKeyControls />
 
       {/* Status messages */}
       <div className="mb-6 space-y-2 empty:hidden" aria-live="polite">
@@ -75,7 +65,7 @@ export default function ConverterPanel() {
             {MAX_INPUT_LENGTH.toLocaleString("vi-VN")} ký tự. Hãy rút ngắn để chuyển tone.
           </p>
         )}
-        {!overLimit && !hasChords && (
+        {!overLimit && inputText.trim() && !hasChords && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Info className="w-4 h-4 shrink-0" />
             Không phát hiện hợp âm nào trong nội dung. Kiểm tra lại cách viết hợp âm (ví dụ Am, F#m, Sol).

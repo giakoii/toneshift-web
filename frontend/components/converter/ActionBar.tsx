@@ -1,6 +1,7 @@
 "use client";
 
 import { useConverterStore } from "@/store/converterStore";
+import { formatKeyLabel } from "@/lib/key-spelling";
 import { Copy, Check, Trash2, Download, MonitorPlay } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import PerformanceMode from "@/components/performance/PerformanceMode";
@@ -13,6 +14,7 @@ export default function ActionBar() {
   const inputText = useConverterStore((s) => s.inputText);
   const clearAll = useConverterStore((s) => s.clearAll);
   const fromKey = useConverterStore((s) => s.fromKey);
+  const fromMode = useConverterStore((s) => s.fromMode);
   const toKey = useConverterStore((s) => s.toKey);
   const [performing, setPerforming] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -129,7 +131,7 @@ export default function ActionBar() {
       <ConfirmDialog
         isOpen={confirmClearOpen}
         title="Xoá toàn bộ nội dung?"
-        description="Toàn bộ cảm âm đã nhập và kết quả chuyển tone sẽ bị xoá và đặt lại. Bạn có chắc chắn muốn tiếp tục?"
+        description="Cảm âm và kết quả sẽ bị xoá. Tone đích được giữ nguyên."
         confirmLabel="Xoá tất cả"
         cancelLabel="Giữ lại"
         variant="danger"
@@ -142,7 +144,7 @@ export default function ActionBar() {
           <PerformanceMode
             title="Bản cảm âm của bạn"
             text={outputText}
-            toneLabel={`Tone ${fromKey} → ${toKey}`}
+            toneLabel={`Tone ${formatKeyLabel(fromKey, fromMode)} → ${formatKeyLabel(toKey, fromMode)}`}
             onClose={closePerformance}
           />
         )}

@@ -12,8 +12,7 @@ interface Span {
 
 type VietStyle = "full" | "plain" | "dstroke";
 
-// Case-insensitive character classes for the Vietnamese names, so "la", "La" and "LA" all match.
-// Western roots stay uppercase-only: lowercase single letters are far too common in lyrics.
+// Case-insensitive character classes for Vietnamese note names.
 const ci = (word: string) =>
   [...word]
     .map((c) => {
@@ -24,16 +23,24 @@ const ci = (word: string) =>
     .join("");
 
 const VIET_ROOT = ["Sol", "Đô", "Đo", "Dô", "Do", "Rê", "Re", "Mi", "Fa", "La", "Si"].map(ci).join("|");
-const ROOT = `(?:${VIET_ROOT}|[A-G])`;
+const ROOT = `(?:${VIET_ROOT}|[A-Ga-g])`;
 const ACCIDENTAL = "[#b♯♭]";
 const QUALITY = "(?:maj|min|dim|aug|sus|add|m|M|\\d+|[#b♯♭+°ø]|\\([^()\\s]*\\))*";
-const CHORD_RE = new RegExp(`^(${ROOT})(${ACCIDENTAL}?)(${QUALITY})(?:/(${ROOT})(${ACCIDENTAL}?))?$`, "u");
+const CHORD_RE = new RegExp(
+  `^(${ROOT})(${ACCIDENTAL}?)(${QUALITY})(?:([/⁄∕])(${ROOT})(${ACCIDENTAL}?))?$`,
+  "u",
+);
 
-// A lowercase solfege name with no marks ("la", "mi", "sib") is also an ordinary Vietnamese word,
-// so it only counts as a chord on a line that is clearly a chord line.
-const WEAK_RE = /^(?:do|re|mi|fa|sol|la|si)[#b♯♭]?$/;
+// Plain note names can be lyric syllables in any case, e.g. "La La La".
+const PLAIN_SOLFEGE = /^(?:do|re|mi|fa|sol|la|si)b?$/i;
+const LOWER_WESTERN_ROOT = /^[a-g]$/;
+const LYRIC_EM = /^em$/i;
+const AMBIGUOUS_PAREN_WORD = /^(?:[a-g]m?|(?:do|re|mi|fa|sol|la|si)b?)$/;
 
 const WORD_RE = /[^\s,;|\-–—]+/g;
+// Parentheses attached to a chord, as in C7(b9), are part of its quality.
+const EXPLICIT_CHORDS = /\[([^\]\r\n]*)\]|(?<![\p{L}\p{N}#♯♭])\(((?:[^()[\]\r\n]|\([^()[\]\r\n]*\))*)\)/gu;
+const TAB_LINE = /^\s*[A-Ga-g][#b♯♭]?\s*\|(?=[^\r\n]*(?:--|\d))[|\s\dhpsbrtx/\\~().<>^*\-]*$/i;
 const LEADING_PUNCT = /^[[({<"'*~]+/;
 const TRAILING_PUNCT = /[\])}>.,;:!?"'*~]+$/;
 const IGNORABLE_WORD = /^(?:[.:!?"'*~=+<>…•·()[\]{}\\/]+|[([{]?[x×]?\d+[x×]?[)\]}]?[.:]?)$/i;
@@ -64,7 +71,7 @@ function isChord(text: string): boolean {
 }
 
 function rootToPc(root: string): number {
-  return /^[A-G]$/.test(root) ? WESTERN_PC[root] : VIET_PC[root.toLowerCase()];
+  return /^[A-Ga-g]$/.test(root) ? WESTERN_PC[root.toUpperCase()] : VIET_PC[root.toLowerCase()];
 }
 
 function accidentalValue(acc: string): number {
@@ -89,7 +96,7 @@ function detectDocStyle(chords: string[]): VietStyle {
   for (const chord of chords) {
     const m = CHORD_RE.exec(chord);
     if (!m) continue;
-    for (const root of [m[1], m[4]]) {
+    for (const root of [m[1], m[5]]) {
       if (!root) continue;
       const style = ownVietStyle(root);
       if (style === "plain") plain = true;
@@ -124,7 +131,7 @@ function formatRoot(
   let accOut = note.length > 1 ? note[1] : "";
   if (unicode && accOut) accOut = accOut === "#" ? "♯" : "♭";
 
-  if (/^[A-G]$/.test(root)) return letter + accOut;
+  if (/^[A-Ga-g]$/.test(root)) return applyCase(letter, root) + accOut;
 
   const style = ownVietStyle(root) ?? docStyle;
   return applyCase(VIET_NAME[letter][style], root) + accOut;
@@ -133,9 +140,9 @@ function formatRoot(
 function transposeChord(chord: string, semitones: number, preferFlats: boolean, docStyle: VietStyle): string {
   const m = CHORD_RE.exec(chord);
   if (!m) return chord;
-  const [, root, acc, quality, bass, bassAcc] = m;
+  const [, root, acc, quality, slash, bass, bassAcc] = m;
   let out = formatRoot(root, acc, semitones, preferFlats, docStyle) + quality;
-  if (bass) out += "/" + formatRoot(bass, bassAcc ?? "", semitones, preferFlats, docStyle);
+  if (bass) out += slash + formatRoot(bass, bassAcc ?? "", semitones, preferFlats, docStyle);
   return out;
 }
 
@@ -149,14 +156,19 @@ function getSemitones(fromKey: string, toKey: string): number {
 /** Split a glued word such as "Đôla" or "LaĐô3" into consecutive chords. */
 function splitGlued(core: string, base: number): Span[] | null {
   if (core.length > 24) return null;
+  const failed = new Set<number>();
   const walk = (from: number): Span[] | null => {
     if (from === core.length) return [];
+    if (failed.has(from)) return null;
     for (let end = core.length; end > from; end--) {
-      if (isChord(core.slice(from, end))) {
+      const match = CHORD_RE.exec(core.slice(from, end));
+      // Do not split ordinary words such as "fade" into lowercase Western roots.
+      if (match && !LOWER_WESTERN_ROOT.test(match[1])) {
         const rest = walk(end);
         if (rest) return [{ start: base + from, end: base + end }, ...rest];
       }
     }
+    failed.add(from);
     return null;
   };
   const spans = walk(0);
@@ -185,65 +197,77 @@ function isNeutralWord(word: string): boolean {
   return SECTION_LABEL.test(bare);
 }
 
-/**
- * Find chord spans in one line.
- * - Chord line (most words are chords): every chord in it counts, in any case / without diacritics.
- * - Lyric line: only explicit [Am]-style chords count, so words like "Em", "la", "mi" stay untouched.
- */
-function scanLine(line: string): Span[] {
+function scanAnnotation(inner: string, offset: number): Span[] {
   const spans: Span[] = [];
-  let chordWords = 0;
-  let otherWords = 0;
-  let hasStrong = false;
+  for (const word of inner.matchAll(WORD_RE)) {
+    if (IGNORABLE_WORD.test(word[0])) continue;
+    const resolved = resolveWord(word[0], offset + word.index);
+    if (!resolved) return [];
+    spans.push(...resolved);
+  }
+  return spans;
+}
+
+/** Use explicit chord markers first and require stronger evidence for bare notes in lyrics. */
+function scanLine(line: string): Span[] {
+  if (TAB_LINE.test(line)) return [];
+
+  const explicit: Span[] = [];
+  const unmarked: { text: string; offset: number }[] = [];
+  let cursor = 0;
+  for (const match of line.matchAll(EXPLICIT_CHORDS)) {
+    const inner = match[1] ?? match[2];
+    // "(am)" can be prose. Square brackets or a chord-only line make the intent clear.
+    if (match[2] !== undefined && AMBIGUOUS_PAREN_WORD.test(inner.trim())) continue;
+    const spans = scanAnnotation(inner, match.index + 1);
+    if (!spans.length) continue;
+    unmarked.push({ text: line.slice(cursor, match.index), offset: cursor });
+    explicit.push(...spans);
+    cursor = match.index + match[0].length;
+  }
+  unmarked.push({ text: line.slice(cursor), offset: cursor });
+
+  const bare: Span[] = [];
+  const strongBare: Span[] = [];
   const weakPitches = new Set<number>();
-
-  for (const m of line.matchAll(WORD_RE)) {
-    const word = m[0];
-    if (isNeutralWord(word)) continue;
-    const resolved = resolveWord(word, m.index);
-    if (!resolved) {
-      otherWords++;
-      continue;
-    }
-    chordWords++;
-    for (const span of resolved) {
-      spans.push(span);
-      const piece = line.slice(span.start, span.end);
-      if (WEAK_RE.test(piece)) {
-        const cm = CHORD_RE.exec(piece);
-        if (cm) weakPitches.add((rootToPc(cm[1]) + accidentalValue(cm[2]) + 12) % 12);
-      } else {
-        hasStrong = true;
-      }
-    }
-  }
-
-  const isChordLine =
-    chordWords > 0 &&
-    chordWords / (chordWords + otherWords) > 0.5 &&
-    (hasStrong || weakPitches.size >= 3);
-  if (isChordLine) return spans;
-
-  const bracketed: Span[] = [];
-  for (const m of line.matchAll(/\[([^\]\n]*)\]/g)) {
-    const inner = m[1];
-    const innerStart = m.index + 1;
-    const found: Span[] = [];
-    let valid = false;
-    for (const w of inner.matchAll(WORD_RE)) {
-      if (IGNORABLE_WORD.test(w[0])) continue;
-      const resolved = resolveWord(w[0], innerStart + w.index);
+  let weakWords = 0;
+  let strongWords = 0;
+  let otherWords = 0;
+  for (const { text, offset } of unmarked) {
+    for (const match of text.matchAll(WORD_RE)) {
+      const word = match[0];
+      if (isNeutralWord(word)) continue;
+      const resolved = resolveWord(word, offset + match.index);
       if (!resolved) {
-        valid = false;
-        found.length = 0;
-        break;
+        otherWords++;
+        continue;
       }
-      valid = true;
-      found.push(...resolved);
+      let strongWord = false;
+      for (const span of resolved) {
+        bare.push(span);
+        const piece = line.slice(span.start, span.end);
+        const [, root, acc] = CHORD_RE.exec(piece)!;
+        if (PLAIN_SOLFEGE.test(piece) || LOWER_WESTERN_ROOT.test(root)) {
+          weakPitches.add((rootToPc(root) + accidentalValue(acc) + 12) % 12);
+        } else {
+          strongWord = true;
+          if (!LYRIC_EM.test(piece)) strongBare.push(span);
+        }
+      }
+      if (strongWord) strongWords++;
+      else weakWords++;
     }
-    if (valid) bracketed.push(...found);
   }
-  return bracketed;
+
+  let inferred: Span[] = [];
+  if (otherWords === 0) {
+    // A word beside only explicit chord markers still may be a lyric, e.g. "[C] Em".
+    const emOnly = !explicit.length && !weakWords && strongWords > 0;
+    if (strongBare.length || weakPitches.size >= 3 || emOnly) inferred = bare;
+  } else if (strongWords > otherWords + weakWords) {
+    inferred = strongBare;
+  }
+  return [...explicit, ...inferred].sort((a, b) => a.start - b.start);
 }
 
 function pushTextTokens(tokens: Token[], segment: string) {

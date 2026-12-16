@@ -65,7 +65,7 @@ export default function ActionBar() {
     showFeedback("ok", "Đã tải xuống toneshift-output.txt");
   }, [outputText, showFeedback]);
 
-  const hasContent = !!inputText.trim();
+  const hasInput = inputText.length > 0;
 
   return (
     <div className="flex items-center gap-2 flex-wrap">
@@ -90,7 +90,7 @@ export default function ActionBar() {
         size="sm"
         id="action-clear"
         onClick={() => setConfirmClearOpen(true)}
-        disabled={!hasContent}
+        disabled={!hasInput}
         leftIcon={<Trash2 className="w-3.5 h-3.5" />}
       >
         Xoá

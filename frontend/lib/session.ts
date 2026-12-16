@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import type { AuthResponse, UserResponse } from "@/types/auth";
-import { env } from "@/lib/env";
+import { getServerEnv } from "@/lib/env";
 
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12; // khuyến nghị cho GCM
@@ -16,7 +16,7 @@ export interface SessionPayload {
 function getSessionKey(): Buffer {
   // Không bao giờ fallback sang một khoá cố định: ai biết khoá đó có thể tự ký cookie session,
   // kể cả gán role ADMIN. env.ts chỉ bỏ qua secret thiếu ở dev/build, nên phải chặn lại ở đây.
-  const secret = env.SESSION_SECRET;
+  const { SESSION_SECRET: secret } = getServerEnv();
   if (!secret) {
     throw new Error("Thiếu biến môi trường SESSION_SECRET");
   }

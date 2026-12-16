@@ -6,7 +6,7 @@ interface ServerEnv {
   INTERNAL_API_SECRET: string;
 }
 
-function validateEnv(): ServerEnv {
+export function getServerEnv(): ServerEnv {
   const isProd = process.env.NODE_ENV === "production";
   // Next.js sets NEXT_PHASE to phase-production-build during `next build`
   const isBuildPhase =
@@ -55,5 +55,3 @@ function validateEnv(): ServerEnv {
     INTERNAL_API_SECRET: internalSecret,
   };
 }
-
-export const env = validateEnv();

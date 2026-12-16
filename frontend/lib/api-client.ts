@@ -2,7 +2,7 @@
 import "server-only";
 import { headers as getNextHeaders, cookies as getNextCookies } from "next/headers";
 import type { ApiErrorBody, FieldErrorItem } from "@/types/auth";
-import { env } from "@/lib/env";
+import { getServerEnv } from "@/lib/env";
 import { DEVICE_COOKIE_NAME, isValidDeviceId } from "@/lib/device";
 
 export class ApiError extends Error {
@@ -19,7 +19,7 @@ export class ApiError extends Error {
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const baseUrl = env.API_BASE_URL;
+  const { API_BASE_URL: baseUrl, INTERNAL_API_SECRET: internalSecret } = getServerEnv();
   const url = `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 
   const headers = new Headers(init?.headers);
@@ -29,7 +29,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   }
 
   // Luôn gắn X-Internal-Secret từ server Next sang Spring Boot
-  headers.set("X-Internal-Secret", env.INTERNAL_API_SECRET);
+  headers.set("X-Internal-Secret", internalSecret);
 
   // Tự động chuyển tiếp Client IP và Device ID nếu đang trong ngữ cảnh request
   try {

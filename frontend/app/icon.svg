@@ -1,27 +1,7 @@
-<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="40" y1="20" x2="480" y2="500">
-      <stop offset="0%" stop-color="#8b66f0" />
-      <stop offset="55%" stop-color="#6a7be8" />
-      <stop offset="100%" stop-color="#3fc1bb" />
-    </linearGradient>
-    <radialGradient id="shine" gradientUnits="userSpaceOnUse" cx="150" cy="90" r="320">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
-    </radialGradient>
-    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#1a1050" flood-opacity="0.35" />
-    </filter>
-  </defs>
-
-  <rect width="512" height="512" rx="116" fill="url(#bg)" />
-  <rect width="512" height="512" rx="116" fill="url(#shine)" />
-
-  <g transform="translate(0,22)" filter="url(#shadow)" fill="#ffffff">
-    <polygon points="200,150 392,92 392,150 200,208" />
-    <rect x="198" y="150" width="20" height="196" rx="4" />
-    <rect x="372" y="92" width="20" height="196" rx="4" />
-    <ellipse cx="170" cy="344" rx="48" ry="36" transform="rotate(-20 170 344)" />
-    <ellipse cx="344" cy="286" rx="48" ry="36" transform="rotate(-20 344 286)" />
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28" fill="none">
+  <rect width="28" height="28" rx="6" fill="#f7f3e8"/>
+  <path d="M2 7h24M2 11h24M2 15h24M2 19h24M2 23h24" stroke="#a44329" stroke-width="1.2" opacity=".35"/>
+  <circle cx="10" cy="19" r="3.2" fill="#a44329"/>
+  <path d="M13 19V6l8-2v13" stroke="#a44329" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="18" cy="17" r="3.2" fill="#a44329"/>
 </svg>

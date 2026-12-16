@@ -1,72 +1,49 @@
 "use client";
 
-import { parseTokens, type Token } from "@/lib/transpose";
-import { useMemo } from "react";
+import { isTablatureLine, parseTokens, type Token } from "@/lib/transpose";
+import { Fragment, useMemo } from "react";
 
 interface SyntaxHighlighterProps {
   text: string;
-  className?: string;
 }
 
-export default function SyntaxHighlighter({ text, className = "" }: SyntaxHighlighterProps) {
-  const tokens = useMemo(() => parseTokens(text), [text]);
+export default function SyntaxHighlighter({ text }: SyntaxHighlighterProps) {
+  const lines = useMemo(() => splitTokensByLine(parseTokens(text)), [text]);
 
   if (!text) {
-    return (
-      <div className={`text-muted-foreground/60 italic select-none ${className}`}>
-        Kết quả sẽ hiển thị ở đây...
-      </div>
-    );
+    return <p className="text-[13px] leading-5 text-muted-foreground">Chưa có nội dung.</p>;
   }
 
-  // Preserve line breaks
-  const lines = splitTokensByLine(tokens);
-
   return (
-    <div className={`whitespace-pre-wrap font-mono text-sm leading-relaxed ${className}`}>
-      {lines.map((lineTokens, lineIdx) => (
-        <div key={lineIdx}>
-          {lineTokens.length === 0 ? (
-            <br />
-          ) : (
-            lineTokens.map((token, tokenIdx) => (
-              <span key={tokenIdx} className={getTokenClass(token)}>
-                {token.value}
-              </span>
-            ))
-          )}
-        </div>
-      ))}
-    </div>
+    <pre className="whitespace-pre-wrap wrap-break-word font-mono text-[13px] leading-5 lg:text-[15px] lg:leading-6">
+      {lines.map((tokens, lineIndex) => {
+        const hasNotes = tokens.some((token) => token.type === "note");
+        const isTab = !hasNotes && isTablatureLine(tokens.map((token) => token.value).join(""));
+        return (
+          <Fragment key={lineIndex}>
+            {lineIndex > 0 && "\n"}
+            <span className={hasNotes || isTab ? undefined : "font-sans"}>
+              {tokens.map((token, tokenIndex) => (
+                <span key={tokenIndex} className={token.type === "note" ? "font-bold text-primary" : undefined}>
+                  {token.value}
+                </span>
+              ))}
+            </span>
+          </Fragment>
+        );
+      })}
+    </pre>
   );
 }
 
-function getTokenClass(token: Token): string {
-  switch (token.type) {
-    case "note":
-      return "text-primary font-bold";
-    case "separator":
-      return "text-muted-foreground";
-    case "text":
-    default:
-      return "text-foreground";
-  }
-}
-
-/**
- * Split a flat token array into lines by detecting newline characters inside text tokens.
- */
 function splitTokensByLine(tokens: Token[]): Token[][] {
   const lines: Token[][] = [[]];
 
   for (const token of tokens) {
     if (token.type === "text" && token.value.includes("\n")) {
-      const parts = token.value.split("\n");
-      parts.forEach((part, i) => {
-        if (i > 0) lines.push([]);
-        if (part) {
-          lines[lines.length - 1].push({ type: "text", value: part });
-        }
+      token.value.split("\n").forEach((part, index) => {
+        if (index > 0) lines.push([]);
+        if (part) lines[lines.length - 1].push({ type: "text", value: part });
       });
     } else {
       lines[lines.length - 1].push(token);

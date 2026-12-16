@@ -104,7 +104,6 @@ export async function logoutAction(): Promise<void> {
     }).catch(() => {});
   }
   await destroySession();
-  redirect("/");
 }
 
 // Gộp xử lý lỗi dùng chung cho 3 action phía trên

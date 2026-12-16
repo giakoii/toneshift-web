@@ -1,170 +1,113 @@
 "use client";
-import { motion, AnimatePresence } from "framer-motion";
-import { useState, useMemo } from "react";
-import { transposeText, parseTokens } from "@/lib/transpose";
+
+import { useState } from "react";
+import { ArrowRight, ArrowRightLeft, ChevronDown } from "lucide-react";
 import { CHROMATIC_SCALE, KEY_DISPLAY_NAMES } from "@/constants/musical-keys";
-import { ChevronDown, ArrowRightLeft } from "lucide-react";
-import type { Token } from "@/lib/transpose";
-import { ScrollReveal } from "./ScrollReveal";
+import { transposeText } from "@/lib/transpose";
 
-const DEMO_INPUT = `Am  F  C  G
-Dm  Am  Bb  F
-Am  F  C  G`;
+const EXAMPLE_CHORDS = "Am   F    C    G";
+const EXAMPLE_LYRIC = "Mình đàn qua một chiều mưa";
 
-function TokenRenderer({ tokens }: { tokens: Token[] }) {
+function ExampleKey({ label, value, onChange }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
   return (
-    <>
-      {tokens.map((token, i) => (
-        <span
-          key={i}
-          className={
-            token.type === "note"
-              ? "text-primary font-bold"
-              : token.type === "separator"
-                ? "text-muted-foreground"
-                : "text-foreground/70"
-          }
-        >
-          {token.value}
-        </span>
-      ))}
-    </>
+    <label className="relative flex min-w-0 items-center">
+      <span className="sr-only">{label}</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="min-h-11 w-[72px] cursor-pointer appearance-none rounded-sm bg-transparent pl-1 pr-3.5 font-mono text-xs text-current hover:bg-background/75 min-[380px]:w-[78px]"
+      >
+        {CHROMATIC_SCALE.map((key, index) => (
+          <option value={key} key={key} className="bg-background text-foreground">{KEY_DISPLAY_NAMES[index]}</option>
+        ))}
+      </select>
+      <ChevronDown size={11} className="pointer-events-none absolute right-0.5" aria-hidden="true" />
+    </label>
   );
 }
 
-function MiniKeySelect({
-  value,
-  onChange,
-  label,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  label: string;
-}) {
-  const displayValue = KEY_DISPLAY_NAMES[CHROMATIC_SCALE.indexOf(value)];
-
+function ExamplePane({ label, chords, result = false }: { label: string; chords: string; result?: boolean }) {
   return (
-    <div className="flex items-center gap-2">
-      <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground shrink-0">
-        {label}
-      </span>
-      <div className="relative overflow-hidden rounded-lg border border-border bg-background">
-        <select
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="appearance-none cursor-pointer relative z-10 w-[96px] bg-transparent pl-2.5 pr-6 py-1.5 text-xs font-semibold text-transparent hover:bg-card focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
-        >
-          {CHROMATIC_SCALE.map((key, i) => (
-            <option
-              key={key}
-              value={key}
-              className="bg-card text-foreground"
-            >
-              {KEY_DISPLAY_NAMES[i]}
-            </option>
-          ))}
-        </select>
+    <div className={`min-w-0 rounded-lg border bg-background p-3 lg:p-4 ${result ? "border-primary text-primary" : "border-border"}`}>
+      <p className={`mb-1 text-xs font-medium ${result ? "text-primary" : "text-muted-foreground"}`}>{label}</p>
+      <p className="whitespace-pre-wrap font-mono text-sm/6 font-bold">{chords}</p>
+      <p className="text-sm/6 text-foreground">{EXAMPLE_LYRIC}</p>
+    </div>
+  );
+}
 
-        <div className="pointer-events-none absolute inset-y-0 left-2.5 right-6 flex items-center justify-start z-0 overflow-hidden">
-          <AnimatePresence mode="popLayout">
-            <motion.span
-              key={value}
-              initial={{ y: -15, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 15, opacity: 0 }}
-              transition={{ duration: 0.25, ease: "easeInOut" }}
-              className="text-xs font-semibold text-foreground whitespace-nowrap block"
-            >
-              {displayValue}
-            </motion.span>
-          </AnimatePresence>
-        </div>
-
-        <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground z-0" />
-      </div>
+function StaffPreview({ from, to }: { from: string; to: string }) {
+  return (
+    <div className="rounded-lg border border-border bg-background px-2 py-1 lg:px-4 lg:py-2">
+      <svg viewBox="0 0 520 76" fill="none" className="h-14 w-full lg:h-[76px]" aria-hidden="true">
+        <g stroke="#8a726c" opacity={0.45}>
+          {[18, 28, 38, 48, 58].map((y) => <path key={y} d={`M8 ${y}h504`} />)}
+        </g>
+        <path d="M32 62c4 0 7-4 7-9 0-7-8-9-10-17s4-22 9-26c3 3 2 13-4 20S22 44 25 52s12 7 16 1-1-9-5-9-6 3-4 7M36 10v56" stroke="#232521" strokeWidth="2" strokeLinecap="round" />
+        <g fill="#232521" stroke="#232521" strokeWidth="1.6">
+          <ellipse cx="84" cy="58" rx="5" ry="3.4" transform="rotate(-18 84 58)" />
+          <ellipse cx="122" cy="48" rx="5" ry="3.4" transform="rotate(-18 122 48)" />
+          <ellipse cx="160" cy="38" rx="5" ry="3.4" transform="rotate(-18 160 38)" />
+          <path d="M89 58V26m38 22V18m38 20V12" />
+        </g>
+        <path d="M214 18v40m6-40v40" stroke="#8a726c" strokeWidth="1.5" />
+        <path d="M242 38h34l-7-6m7 6-7 6" stroke="#a44329" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        <g fill="#a44329" stroke="#a44329" strokeWidth="1.6">
+          <ellipse cx="338" cy="43" rx="5" ry="3.4" transform="rotate(-18 338 43)" />
+          <ellipse cx="378" cy="33" rx="5" ry="3.4" transform="rotate(-18 378 33)" />
+          <ellipse cx="418" cy="23" rx="5" ry="3.4" transform="rotate(-18 418 23)" />
+          <path d="M343 43V14m40 19V10m40 13v31" />
+        </g>
+        <path d="M504 18v40" stroke="#232521" strokeWidth="1.5" />
+        <path d="M510 18v40" stroke="#232521" strokeWidth="3" />
+        <text x="72" y="13" fill="#56423d" className="font-mono text-[11px] font-bold">{from}</text>
+        <text x="305" y="13" fill="#a44329" className="font-mono text-[11px] font-bold">{to}</text>
+      </svg>
     </div>
   );
 }
 
 export function CinematicConverter() {
-  const [fromKey, setFromKey] = useState("C");
-  const [toKey, setToKey] = useState("G");
-
-  const output = useMemo(
-    () => transposeText(DEMO_INPUT, fromKey, toKey),
-    [fromKey, toKey],
-  );
-  const outputTokens = useMemo(() => parseTokens(output), [output]);
-
-  const handleSwap = () => {
-    const prev = fromKey;
-    setFromKey(toKey);
-    setToKey(prev);
-  };
+  const [from, setFrom] = useState("C");
+  const [to, setTo] = useState("G");
+  const fromLabel = KEY_DISPLAY_NAMES[CHROMATIC_SCALE.indexOf(from)];
+  const toLabel = KEY_DISPLAY_NAMES[CHROMATIC_SCALE.indexOf(to)];
 
   return (
-    <section
-      id="converter"
-      className="relative flex justify-center px-6 py-24 md:py-32 bg-background overflow-hidden"
-    >
-      <div className="mx-auto max-w-4xl w-full">
-        <ScrollReveal>
-          <div className="mb-12 text-center">
-            <h2 className="text-[clamp(32px,4vw,56px)] font-bold tracking-[-0.03em] leading-tight mb-4">
-              Thử ngay tại đây.
-            </h2>
-            <p className="mx-auto mt-3 max-w-md text-lg text-muted-foreground font-light">
-              Đổi tone gốc và xem kết quả tính toán ngay lập tức.
-            </p>
-          </div>
-        </ScrollReveal>
-
-        <ScrollReveal delay={0.2}>
-          <div className="mb-6 flex items-center justify-center gap-4">
-            <MiniKeySelect value={fromKey} onChange={setFromKey} label="Từ" />
-            <button
-              onClick={handleSwap}
-              aria-label="Đổi chiều tone"
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-card/80 hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-all active:scale-95"
-            >
-              <ArrowRightLeft className="w-3.5 h-3.5" />
-            </button>
-            <MiniKeySelect value={toKey} onChange={setToKey} label="Sang" />
-          </div>
-
-          <div className="rounded-3xl border-[1px] border-border bg-card overflow-hidden shadow-2xl relative">
-            <div className="grid grid-cols-1 md:grid-cols-2">
-              <div className="p-6 md:p-8 border-b md:border-b-0 md:border-r border-border bg-background/50">
-                <div className="mb-4 flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                    Cảm âm gốc
-                  </span>
-                  <span className="rounded-md bg-card border border-border px-3 py-1 text-xs font-semibold text-foreground">
-                    Tone: {fromKey}
-                  </span>
-                </div>
-                <pre className="font-mono text-sm leading-relaxed text-foreground/80 whitespace-pre-wrap">
-                  {DEMO_INPUT}
-                </pre>
-              </div>
-
-              <div className="p-6 md:p-8 bg-gradient-to-br from-card to-background">
-                <div className="mb-4 flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-widest text-primary">
-                    Kết quả
-                  </span>
-                  <span className="rounded-md bg-primary/10 border border-primary/20 px-3 py-1 text-xs font-semibold text-primary">
-                    Tone: {toKey}
-                  </span>
-                </div>
-                <div className="font-mono text-sm leading-relaxed whitespace-pre-wrap">
-                  <TokenRenderer tokens={outputTokens} />
-                </div>
-              </div>
-            </div>
-          </div>
-        </ScrollReveal>
+    <article id="converter" aria-labelledby="example-heading" className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 lg:p-6">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3 lg:pb-4">
+        <h2 id="example-heading" className="text-sm font-semibold tracking-normal">
+          <span className="lg:hidden">Ví dụ tức thì</span>
+          <span className="hidden lg:inline">Chiều Mưa Qua Phố</span>
+        </h2>
+        <div className="flex items-center rounded-sm border border-border bg-muted px-1 text-muted-foreground">
+          <ExampleKey label="Tone gốc của ví dụ" value={from} onChange={setFrom} />
+          <button
+            type="button"
+            aria-label="Đổi chiều tone của ví dụ"
+            onClick={() => {
+              setFrom(to);
+              setTo(from);
+            }}
+            className="group flex size-11 shrink-0 items-center justify-center rounded-sm text-primary hover:bg-background"
+          >
+            <ArrowRight size={15} className="group-hover:hidden group-focus-visible:hidden" aria-hidden="true" />
+            <ArrowRightLeft size={15} className="hidden group-hover:block group-focus-visible:block" aria-hidden="true" />
+          </button>
+          <span className="text-primary">
+            <ExampleKey label="Tone đích của ví dụ" value={to} onChange={setTo} />
+          </span>
+        </div>
+      </header>
+      <StaffPreview from={fromLabel} to={toLabel} />
+      <div className="grid gap-2 sm:grid-cols-2 lg:gap-4" aria-live="polite">
+        <ExamplePane label={`Trước · ${fromLabel}`} chords={EXAMPLE_CHORDS} />
+        <ExamplePane label={`Sau · ${toLabel}`} chords={transposeText(EXAMPLE_CHORDS, from, to)} result />
       </div>
-    </section>
+    </article>
   );
 }

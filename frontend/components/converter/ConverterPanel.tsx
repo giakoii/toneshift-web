@@ -1,168 +1,194 @@
 "use client";
 
-import { useConverterStore, MAX_INPUT_LENGTH } from "@/store/converterStore";
-import KeySelector from "@/components/converter/KeySelector";
-import SourceKeyControls from "@/components/converter/SourceKeyControls";
-import SyntaxHighlighter from "@/components/converter/SyntaxHighlighter";
-import ActionBar from "@/components/converter/ActionBar";
-import { ArrowRightLeft, AlertCircle, Info } from "lucide-react";
+import { ArrowDown, ArrowRightLeft, CircleAlert, Music2, Trash2 } from "lucide-react";
+import { useRef } from "react";
+import { SAMPLE_CHART } from "@/constants/sample-chart";
+import { formatKeyLabel } from "@/lib/key-spelling";
+import { MAX_INPUT_LENGTH, useConverterStore } from "@/store/converterStore";
+import ActionBar from "./ActionBar";
+import KeySelector from "./KeySelector";
+import SourceKeyControls from "./SourceKeyControls";
+import {
+  paneClass,
+  paneHeaderClass,
+  paneHeadingClass,
+  paperActionClass,
+  primaryActionClass,
+} from "./workbenchStyles";
 
 export default function ConverterPanel() {
   const inputText = useConverterStore((s) => s.inputText);
   const inputTokens = useConverterStore((s) => s.inputTokens);
-  const outputText = useConverterStore((s) => s.outputText);
   const setInputText = useConverterStore((s) => s.setInputText);
+  const clearAll = useConverterStore((s) => s.clearAll);
   const fromKey = useConverterStore((s) => s.fromKey);
+  const fromMode = useConverterStore((s) => s.fromMode);
   const toKey = useConverterStore((s) => s.toKey);
   const swapKeys = useConverterStore((s) => s.swapKeys);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const clearDialogRef = useRef<HTMLDialogElement>(null);
+  const focusSampleAfterClear = useRef(false);
 
   const overLimit = inputText.length > MAX_INPUT_LENGTH;
+  const hasInput = Boolean(inputText.trim());
   const hasChords = inputTokens.some((token) => token.type === "note");
-  const sameKey = fromKey === toKey;
+  const count = inputText.length.toLocaleString("vi-VN");
+  const limit = MAX_INPUT_LENGTH.toLocaleString("vi-VN");
+
+  let resultStatus = "Tự động cập nhật khi đổi tone";
+  if (overLimit) {
+    resultStatus = "Rút ngắn bản gốc để xem kết quả.";
+  } else if (hasInput && !hasChords) {
+    resultStatus = "Chưa thấy hợp âm. Kiểm tra cách viết, ví dụ Am, F#m hoặc Sol.";
+  } else if (hasInput && fromKey === toKey) {
+    resultStatus = "Tone gốc và tone đích giống nhau.";
+  }
+
+  function loadSample() {
+    setInputText(SAMPLE_CHART);
+    inputRef.current?.focus({ preventScroll: true });
+  }
+
+  function confirmClear() {
+    clearDialogRef.current?.close();
+    focusSampleAfterClear.current = true;
+    clearAll();
+  }
 
   return (
-    <section className="w-full max-w-5xl mx-auto px-4">
-      {/* Title */}
-      <div className="text-center mb-12">
-        <h1 className="text-[clamp(32px,4vw,56px)] font-bold tracking-[-0.03em] leading-tight mb-4">
-          Công cụ chuyển đổi cảm âm
-        </h1>
-        <p className="text-lg text-muted-foreground font-light">
-          Nhập cảm âm, chọn tone — kết quả hiển thị ngay lập tức
-        </p>
-      </div>
+    <div className="flex flex-col gap-4 lg:gap-6">
+      <section
+        aria-labelledby="workbench-title"
+        className="grid gap-4 lg:grid-cols-[1fr_424px] lg:items-start lg:gap-6 lg:border-b lg:border-border lg:pb-4"
+      >
+        <div className="flex min-w-0 items-center justify-between gap-2 lg:block">
+          <div>
+            <h1 id="workbench-title" className="font-display text-2xl leading-8 font-bold lg:text-[32px] lg:leading-10">
+              Đổi tone cảm âm
+            </h1>
+            <p className="mt-1 hidden text-[13px] leading-5 text-muted-foreground lg:block">
+              Chọn tone gốc và tone đích để chuyển hợp âm ngay khi chỉnh.
+            </p>
+          </div>
+          <a
+            href="#result-section"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-border bg-muted px-2 text-xs leading-4 font-medium text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:hidden"
+          >
+            Xem kết quả
+            <ArrowDown aria-hidden="true" className="size-4" />
+          </a>
+        </div>
 
-      {/* Key selectors row */}
-      <div className="mb-3 flex flex-wrap items-center justify-center gap-4">
-        <KeySelector variant="from" />
+        <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-4 lg:border-0 lg:bg-transparent lg:p-0">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
+            <KeySelector variant="from" />
+            <button
+              type="button"
+              id="swap-keys-btn"
+              onClick={swapKeys}
+              aria-label="Hoán đổi tone gốc và tone đích"
+              title="Hoán đổi tone"
+              className="inline-grid size-11 place-items-center rounded-lg border border-border bg-background transition-colors hover:border-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:bg-muted"
+            >
+              <ArrowRightLeft aria-hidden="true" className="size-5" />
+            </button>
+            <KeySelector variant="to" />
+          </div>
+          <SourceKeyControls />
+        </div>
+      </section>
 
-        <button
-          onClick={swapKeys}
-          aria-label="Đổi chiều tone"
-          className="
-            flex items-center justify-center
-            w-10 h-10 rounded-xl
-            bg-card border border-border
-            text-muted-foreground hover:text-foreground hover:bg-card/80 hover:border-primary/50
-            focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background
-            transition-all duration-200
-            active:scale-95
-          "
-        >
-          <ArrowRightLeft className="w-4 h-4" />
-        </button>
+      <section aria-label="Bản gốc và kết quả" className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6">
+        <article className={paneClass} aria-labelledby="input-title">
+          <header className={paneHeaderClass}>
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 id="input-title" className={paneHeadingClass}>Bản gốc</h2>
+              <span className="min-w-0 rounded-sm font-mono text-xs leading-5 text-muted-foreground lg:bg-muted lg:px-1.5 lg:py-1 lg:text-[13px]">
+                {formatKeyLabel(fromKey, fromMode)}
+              </span>
+            </div>
+            <button
+              type="button"
+              id="action-clear"
+              disabled={!inputText}
+              onClick={() => clearDialogRef.current?.showModal()}
+              className={`${paperActionClass} shrink-0`}
+            >
+              <Trash2 aria-hidden="true" className="size-[18px]" />
+              Xóa
+            </button>
+          </header>
 
-        <KeySelector variant="to" />
-      </div>
-      <SourceKeyControls />
-
-      {/* Status messages */}
-      <div className="mb-6 space-y-2 empty:hidden" aria-live="polite">
-        {overLimit && (
-          <p role="alert" className="flex items-center gap-2 text-sm text-red-400">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            Nội dung dài {inputText.length.toLocaleString("vi-VN")} ký tự, vượt giới hạn{" "}
-            {MAX_INPUT_LENGTH.toLocaleString("vi-VN")} ký tự. Hãy rút ngắn để chuyển tone.
-          </p>
-        )}
-        {!overLimit && inputText.trim() && !hasChords && (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Info className="w-4 h-4 shrink-0" />
-            Không phát hiện hợp âm nào trong nội dung. Kiểm tra lại cách viết hợp âm (ví dụ Am, F#m, Sol).
-          </p>
-        )}
-        {!overLimit && inputText.trim() && sameKey && (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Info className="w-4 h-4 shrink-0" />
-            Tone gốc và tone đích giống nhau nên kết quả không thay đổi.
-          </p>
-        )}
-      </div>
-
-      {/* Panels grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-        {/* Input panel */}
-        <div
-          className="
-            flex flex-col
-            rounded-3xl
-            border border-border
-            bg-card/50
-            overflow-hidden shadow-xl
-          "
-        >
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-            <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-              Nhập cảm âm
-            </span>
-            <div className="flex items-center gap-3">
-              {!inputText && (
+          <div className="relative flex min-h-60 flex-1 flex-col lg:min-h-[440px]">
+            <label htmlFor="converter-input" className="sr-only">
+              Nhập hợp âm và lời bài hát
+            </label>
+            <textarea
+              id="converter-input"
+              ref={inputRef}
+              aria-invalid={overLimit}
+              aria-describedby={overLimit ? "converter-count converter-limit-error" : "converter-count"}
+              value={inputText}
+              onChange={(event) => setInputText(event.target.value)}
+              placeholder="Dán hợp âm và lời bài hát vào đây..."
+              spellCheck={false}
+              className="peer min-h-60 w-full flex-1 resize-y rounded-lg border border-border bg-background p-2 font-mono text-[13px] leading-5 text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-primary lg:min-h-[440px] lg:resize-none lg:p-4 lg:text-[15px] lg:leading-6"
+            />
+            {!inputText && (
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-muted-foreground bg-background p-4 text-center peer-focus:opacity-0 peer-focus:[&>button]:pointer-events-none lg:gap-4 lg:p-6">
+                <p className="max-w-xs text-[13px] leading-5 text-muted-foreground lg:text-[15px] lg:leading-6">
+                  Khung soạn đang trống.
+                  <span className="hidden lg:inline"> Dán hợp âm và lời bài hát hoặc nạp bài mẫu.</span>
+                </p>
                 <button
+                  ref={(button) => {
+                    if (!button || !focusSampleAfterClear.current) return;
+                    focusSampleAfterClear.current = false;
+                    button.focus({ preventScroll: true });
+                  }}
                   type="button"
-                  onClick={() => setInputText("Am  F  C  G\nCho em một nhành hoa vương\nAm  Em  F  C\nTrong chiều hoàng hôn buông")}
-                  className="text-xs text-primary hover:underline font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded px-1"
+                  id="use-sample-btn"
+                  onClick={loadSample}
+                  className={`${primaryActionClass} pointer-events-auto`}
                 >
+                  <Music2 aria-hidden="true" className="size-[18px]" />
                   Dùng ví dụ mẫu
                 </button>
-              )}
-              {inputText && (
-                <span className={`text-xs tabular-nums uppercase font-semibold ${overLimit ? "text-red-400 font-bold" : "text-muted-foreground"}`}>
-                  {inputText.length.toLocaleString("vi-VN")} / {MAX_INPUT_LENGTH.toLocaleString("vi-VN")} ký tự
-                </span>
-              )}
-            </div>
-          </div>
-          <label htmlFor="converter-input" className="sr-only">
-            Nhập cảm âm cần chuyển tone
-          </label>
-          <textarea
-            id="converter-input"
-            aria-invalid={overLimit}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            placeholder={"Ví dụ:\nAm  F  C  G\nDm  Am  Bb  F"}
-            spellCheck={false}
-            className="
-              w-full flex-1 min-h-[300px] sm:min-h-[400px]
-              resize-none
-              bg-transparent
-              px-6 py-5
-              font-mono text-sm text-foreground/85
-              placeholder:text-muted-foreground/60
-              focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/40
-              leading-relaxed
-            "
-          />
-        </div>
-
-        {/* Output panel */}
-        <div
-          className="
-            flex flex-col
-            rounded-3xl
-            border border-border
-            bg-gradient-to-br from-card to-background
-            overflow-hidden shadow-xl
-          "
-        >
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-            <span className="text-xs font-bold uppercase tracking-widest text-primary">
-              Kết quả
-            </span>
-            {outputText && (
-              <span className="text-xs text-primary tabular-nums uppercase font-semibold">
-                {outputText.length} ký tự
-              </span>
+              </div>
             )}
           </div>
-          <div className="w-full flex-1 min-h-[300px] sm:min-h-[400px] px-6 py-5 overflow-auto">
-            <SyntaxHighlighter text={outputText} />
-          </div>
-        </div>
-      </div>
 
-      {/* Action bar */}
-      <ActionBar />
-    </section>
+          <div className="flex flex-col gap-1 text-xs leading-5 text-muted-foreground">
+            <span id="converter-count" className="text-right tabular-nums">
+              {count} / {limit} ký tự
+            </span>
+            {overLimit && (
+              <p id="converter-limit-error" role="alert" className="flex items-start gap-2 text-primary">
+                <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                Nội dung vượt giới hạn {limit} ký tự. Hãy rút ngắn để chuyển tone.
+              </p>
+            )}
+          </div>
+        </article>
+
+        <ActionBar status={resultStatus} />
+      </section>
+
+      <dialog
+        ref={clearDialogRef}
+        aria-labelledby="clear-dialog-title"
+        aria-describedby="clear-dialog-description"
+        className="fixed inset-0 m-auto w-[min(90vw,26rem)] rounded-xl border border-border bg-card p-6 text-foreground backdrop:bg-foreground/35"
+      >
+        <h2 id="clear-dialog-title" className="font-display text-2xl">Xóa toàn bộ nội dung?</h2>
+        <p id="clear-dialog-description" className="mt-2 text-sm leading-6 text-muted-foreground">
+          Bản gốc và kết quả sẽ bị xóa.
+        </p>
+        <form method="dialog" className="mt-5 flex flex-wrap justify-end gap-2">
+          <button type="submit" className={paperActionClass}>Giữ lại</button>
+          <button type="button" onClick={confirmClear} className={primaryActionClass}>Xóa tất cả</button>
+        </form>
+      </dialog>
+    </div>
   );
 }

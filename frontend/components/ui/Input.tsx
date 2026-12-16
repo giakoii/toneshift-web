@@ -18,7 +18,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           ref={ref}
           id={inputId}
           className={`h-12 px-4 rounded-xl bg-background/70 border text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-card transition-colors ${
-            error ? "border-red-500/60" : "border-border hover:border-border/80 focus:border-primary/50"
+            error ? "border-danger" : "border-border hover:border-border/80 focus:border-primary/50"
           } ${className}`}
           aria-invalid={!!error}
           aria-describedby={error ? `${inputId}-error` : undefined}
@@ -28,7 +28,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           <p className="text-xs text-muted-foreground">{hint}</p>
         )}
         {error && (
-          <p id={`${inputId}-error`} className="text-sm text-red-400">
+          <p id={`${inputId}-error`} className="text-sm text-danger">
             {error}
           </p>
         )}

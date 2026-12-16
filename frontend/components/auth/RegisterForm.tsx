@@ -58,7 +58,7 @@ export default function RegisterForm() {
       />
 
       {state.error && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-red-700" role="alert">
           {state.error}
         </p>
       )}

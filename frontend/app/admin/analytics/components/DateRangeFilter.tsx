@@ -25,14 +25,14 @@ export default function DateRangeFilter({ currentRange }: DateRangeFilterProps) 
   ];
 
   return (
-    <div className="inline-flex rounded-xl bg-muted p-1 border border-border">
+    <div className="inline-flex rounded-lg bg-muted p-1 border border-border">
       {options.map((opt) => (
         <button
           key={opt.value}
           onClick={() => handleRangeChange(opt.value)}
           className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all ${
             currentRange === opt.value
-              ? "bg-background text-foreground shadow-xs"
+              ? "bg-card text-foreground shadow-sm"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >

@@ -1,25 +1,18 @@
 import { Metadata } from "next";
 import { Navbar } from "@/components/hush/Navbar";
 import { Footer } from "@/components/hush/Footer";
-import { AuroraBackground } from "@/components/hush/AuroraBackground";
-import { StarField } from "@/components/hush/StarField";
 import ConverterPanel from "@/components/converter/ConverterPanel";
 
 export const metadata: Metadata = {
-  title: "Chuyển đổi cảm âm | ToneShift",
-  description:
-    "Chuyển đổi cảm âm bài hát nhanh chóng, hỗ trợ 12 tone chuẩn.",
+  title: "Đổi tone cảm âm | ToneShift",
+  description: "Đổi tone hợp âm và lời bài hát, xem kết quả ngay khi chỉnh.",
 };
 
 export default function ConverterPage() {
   return (
     <>
       <Navbar />
-      <div className="fixed inset-0 pointer-events-none z-[-1]">
-        <AuroraBackground />
-        <StarField />
-      </div>
-      <main className="pt-24 pb-8 sm:pt-28 sm:pb-12 min-h-screen relative z-10 flex flex-col justify-center">
+      <main className="mx-auto w-full max-w-[1200px] px-4 py-6 lg:px-8 lg:py-8">
         <ConverterPanel />
       </main>
       <Footer />

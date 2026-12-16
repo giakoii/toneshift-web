@@ -47,6 +47,10 @@ const WORD_RE = /[^\s,;|\-–—]+/g;
 // Parentheses attached to a chord, as in C7(b9), are part of its quality.
 const EXPLICIT_CHORDS = /\[([^\]\r\n]*)\]|(?<![\p{L}\p{N}#♯♭])\(((?:[^()[\]\r\n]|\([^()[\]\r\n]*\))*)\)/gu;
 const TAB_LINE = /^\s*[A-Ga-g][#b♯♭]?\s*\|(?=[^\r\n]*(?:--|\d))[|\s\dhpsbrtx/\\~().<>^*\-]*$/i;
+
+export function isTablatureLine(line: string): boolean {
+  return TAB_LINE.test(line);
+}
 const LEADING_PUNCT = /^[[({<"'*~]+/;
 const TRAILING_PUNCT = /[\])}>.,;:!?"'*~]+$/;
 const IGNORABLE_WORD = /^(?:[.:!?"'*~=+<>…•·()[\]{}\\/]+|[([{]?[x×]?\d+[x×]?[)\]}]?[.:]?)$/i;
@@ -242,7 +246,7 @@ function scanAnnotation(inner: string, offset: number): Span[] {
 
 /** Use explicit chord markers first and require stronger evidence for bare notes in lyrics. */
 function scanLine(line: string): Span[] {
-  if (TAB_LINE.test(line)) return [];
+  if (isTablatureLine(line)) return [];
   if (CHORDPRO_DIRECTIVE_RE.test(line)) {
     const key = readKeyDirective(line);
     return key ? [{ start: key.start, end: key.end }] : [];

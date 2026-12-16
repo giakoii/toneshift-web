@@ -2,8 +2,10 @@
 @import "tw-animate-css";
 
 @theme inline {
-  --font-sans: "Plus Jakarta Sans Variable", sans-serif;
-  
+  --font-sans: "Be Vietnam Pro", sans-serif;
+  --font-display: "Playfair Display Variable", Georgia, serif;
+  --font-mono: "Space Mono", "Courier New", monospace;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
@@ -13,18 +15,21 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-card: var(--card);
+  --color-danger: var(--danger);
 }
 
 :root {
-  --background: hsl(232, 44%, 7%);       /* midnight */
-  --foreground: hsl(232, 30%, 94%);
-  --primary: hsl(258, 78%, 70%);         /* lavender */
-  --primary-foreground: hsl(232, 44%, 8%);
-  --accent: hsl(178, 62%, 60%);          /* soft teal, used in the aurora only */
-  --muted: hsl(232, 30%, 14%);           /* muted background */
-  --muted-foreground: hsl(232, 14%, 62%);
-  --border: hsl(232, 26%, 18%);
-  --card: hsl(232, 38%, 11%);
+  color-scheme: light;
+  --background: #f7f3e8;
+  --foreground: #232521;
+  --primary: #a44329;
+  --primary-foreground: #fff;
+  --accent: #ffdbd1;
+  --muted: #ebe6d8;
+  --muted-foreground: #56423d;
+  --border: #d6cfc0;
+  --card: #f1ede0;
+  --danger: #ba1a1a;
 }
 
 @layer base {
@@ -38,5 +43,20 @@
 
   h1, h2, h3, h4, h5, h6 {
     @apply font-bold tracking-tight;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+}
+
+@layer utilities {
+  .notebook-paper {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0 31px,
+      rgb(214 207 192 / 35%) 31px 32px
+    );
   }
 }

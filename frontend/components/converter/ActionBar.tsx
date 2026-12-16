@@ -1,154 +1,149 @@
 "use client";
 
-import { useConverterStore } from "@/store/converterStore";
-import { formatKeyLabel } from "@/lib/key-spelling";
-import { Copy, Check, Trash2, Download, MonitorPlay } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
+import { Check, Copy, Download, Eye } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import PerformanceMode from "@/components/performance/PerformanceMode";
-import Button from "@/components/ui/Button";
-import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import { useState, useCallback, useEffect, useRef } from "react";
+import { formatKeyLabel } from "@/lib/key-spelling";
+import { useConverterStore } from "@/store/converterStore";
+import SyntaxHighlighter from "./SyntaxHighlighter";
+import {
+  paneClass,
+  paneHeaderClass,
+  paneHeadingClass,
+  paperActionClass,
+  primaryActionClass,
+} from "./workbenchStyles";
 
-export default function ActionBar() {
+interface ActionBarProps {
+  status: string;
+}
+
+export default function ActionBar({ status }: ActionBarProps) {
   const outputText = useConverterStore((s) => s.outputText);
-  const inputText = useConverterStore((s) => s.inputText);
-  const clearAll = useConverterStore((s) => s.clearAll);
-  const fromKey = useConverterStore((s) => s.fromKey);
   const fromMode = useConverterStore((s) => s.fromMode);
   const toKey = useConverterStore((s) => s.toKey);
   const [performing, setPerforming] = useState(false);
-  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
-  const closePerformance = useCallback(() => setPerforming(false), []);
-  const [copied, setCopied] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; action: "copy" | "download" | "error"; output: string } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showFeedback = useCallback((type: "ok" | "error", text: string) => {
+  const toneLabel = formatKeyLabel(toKey, fromMode);
+  const closePerformance = useCallback(() => setPerforming(false), []);
+
+  function showFeedback(action: "copy" | "download" | "error", text: string) {
     if (timerRef.current) clearTimeout(timerRef.current);
-    setFeedback({ type, text });
-    timerRef.current = setTimeout(() => {
-      setFeedback(null);
-      setCopied(false);
-    }, 2000);
-  }, []);
+    setFeedback({ action, text, output: outputText });
+    timerRef.current = setTimeout(() => setFeedback(null), 2200);
+  }
 
   useEffect(() => () => {
     if (timerRef.current) clearTimeout(timerRef.current);
   }, []);
 
-  const handleCopy = useCallback(async () => {
-    if (!outputText) return;
+  async function handleCopy() {
     try {
       await navigator.clipboard.writeText(outputText);
-      setCopied(true);
-      showFeedback("ok", "Đã copy kết quả");
+      showFeedback("copy", "Đã sao chép hợp âm mới");
     } catch {
-      showFeedback("error", "Không thể copy. Hãy chọn và copy thủ công.");
+      showFeedback("error", "Không thể sao chép. Hãy chọn và sao chép thủ công.");
     }
-  }, [outputText, showFeedback]);
+  }
 
-  const handleConfirmClear = useCallback(() => {
-    clearAll();
-    setCopied(false);
-    showFeedback("ok", "Đã xoá nội dung");
-  }, [clearAll, showFeedback]);
-
-  const handleDownload = useCallback(() => {
-    if (!outputText) return;
+  function handleDownload() {
     const blob = new Blob([outputText], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "toneshift-output.txt";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showFeedback("ok", "Đã tải xuống toneshift-output.txt");
-  }, [outputText, showFeedback]);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "toneshift-output.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showFeedback("download", "Đã lưu bản chép (.txt)");
+  }
 
-  const hasInput = inputText.length > 0;
+  const currentFeedback = feedback?.output === outputText ? feedback : null;
+  const copied = currentFeedback?.action === "copy";
+  const CopyIcon = copied ? Check : Copy;
 
   return (
-    <div className="flex items-center gap-2 flex-wrap">
-      <Button
-        variant="secondary"
-        size="sm"
-        id="action-copy"
-        onClick={handleCopy}
-        disabled={!outputText}
-        leftIcon={
-          copied
-            ? <Check className="w-3.5 h-3.5 text-green-400" />
-            : <Copy className="w-3.5 h-3.5" />
-        }
-        className={copied ? "border border-green-500/30 bg-green-500/10" : ""}
-      >
-        {copied ? "Đã copy" : "Copy"}
-      </Button>
+    <article
+      id="result-section"
+      aria-labelledby="result-title"
+      tabIndex={-1}
+      className={`${paneClass} scroll-mt-4`}
+    >
+      <header className={paneHeaderClass}>
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 id="result-title" className={paneHeadingClass}>Kết quả</h2>
+          <span className="min-w-0 rounded-sm bg-accent px-1.5 py-0.5 font-mono text-xs leading-5 font-bold text-primary lg:py-1 lg:text-[13px] lg:font-normal">
+            {toneLabel}
+          </span>
+        </div>
+        <button
+          id="action-download"
+          type="button"
+          disabled={!outputText}
+          onClick={handleDownload}
+          className={`${paperActionClass} shrink-0`}
+        >
+          <Download aria-hidden="true" className="size-[18px]" />
+          Tải xuống
+        </button>
+      </header>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        id="action-clear"
-        onClick={() => setConfirmClearOpen(true)}
-        disabled={!hasInput}
-        leftIcon={<Trash2 className="w-3.5 h-3.5" />}
-      >
-        Xoá
-      </Button>
+      <div className="relative min-h-[220px] flex-1 rounded-lg border border-border bg-background lg:min-h-[380px]">
+        <div
+          aria-label="Nội dung đã chuyển tone"
+          role="region"
+          tabIndex={outputText ? 0 : undefined}
+          className="max-h-[min(55vh,32rem)] overflow-auto rounded-lg p-2 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary lg:absolute lg:inset-0 lg:max-h-none lg:p-4"
+        >
+          <SyntaxHighlighter text={outputText} />
+        </div>
+      </div>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        id="action-download"
-        onClick={handleDownload}
-        disabled={!outputText}
-        leftIcon={<Download className="w-3.5 h-3.5" />}
-      >
-        Tải xuống
-      </Button>
-
-      <Button
-        variant="primary"
-        size="sm"
-        id="action-perform"
-        onClick={() => setPerforming(true)}
-        disabled={!outputText}
-        leftIcon={<MonitorPlay className="w-3.5 h-3.5" />}
-      >
-        Biểu diễn
-      </Button>
-
-      <span
-        role="status"
-        aria-live="polite"
-        className={`text-xs ${feedback?.type === "error" ? "text-red-400" : "text-muted-foreground"}`}
-      >
-        {feedback?.text}
-      </span>
-
-      <ConfirmDialog
-        isOpen={confirmClearOpen}
-        title="Xoá toàn bộ nội dung?"
-        description="Cảm âm và kết quả sẽ bị xoá. Tone đích được giữ nguyên."
-        confirmLabel="Xoá tất cả"
-        cancelLabel="Giữ lại"
-        variant="danger"
-        onConfirm={handleConfirmClear}
-        onClose={() => setConfirmClearOpen(false)}
-      />
+      <footer className="flex flex-col gap-2 border-t border-border pt-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+        <p
+          role="status"
+          className={`text-[13px] leading-5 ${currentFeedback?.action === "error" ? "text-primary" : "text-muted-foreground"}`}
+        >
+          {currentFeedback?.text ?? status}
+        </p>
+        <div className="grid grid-cols-2 gap-2 lg:flex lg:shrink-0">
+          <button
+            id="action-copy"
+            type="button"
+            disabled={!outputText}
+            onClick={handleCopy}
+            className={paperActionClass}
+          >
+            <CopyIcon aria-hidden="true" className="size-[18px] shrink-0" />
+            Sao chép
+          </button>
+          <button
+            id="action-perform"
+            type="button"
+            disabled={!outputText}
+            onClick={() => setPerforming(true)}
+            className={primaryActionClass}
+          >
+            <Eye aria-hidden="true" className="size-[18px] shrink-0" />
+            Biểu diễn
+          </button>
+        </div>
+      </footer>
 
       <AnimatePresence>
         {performing && (
           <PerformanceMode
             title="Bản cảm âm của bạn"
             text={outputText}
-            toneLabel={`Tone ${formatKeyLabel(fromKey, fromMode)} → ${formatKeyLabel(toKey, fromMode)}`}
+            toneLabel={toneLabel}
             onClose={closePerformance}
           />
         )}
       </AnimatePresence>
-    </div>
+    </article>
   );
 }

@@ -4,7 +4,6 @@ import { CHROMATIC_SCALE } from "@/constants/musical-keys";
 import { formatKeyLabel } from "@/lib/key-spelling";
 import { useConverterStore } from "@/store/converterStore";
 import { ChevronDown } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
 
 interface KeySelectorProps {
   variant: "from" | "to";
@@ -17,59 +16,33 @@ export default function KeySelector({ variant }: KeySelectorProps) {
   const setFromKey = useConverterStore((s) => s.setFromKey);
   const setToKey = useConverterStore((s) => s.setToKey);
 
-  const value = variant === "from" ? fromKey : toKey;
-  const onChange = variant === "from" ? setFromKey : setToKey;
-  const label = variant === "from" ? "Tone gốc" : "Tone đích";
-  const displayValue = formatKeyLabel(value, mode);
-  const id = `key-selector-${variant}`;
+  const isSource = variant === "from";
+  const value = isSource ? fromKey : toKey;
+  const onChange = isSource ? setFromKey : setToKey;
 
   return (
-    <div className="flex items-center gap-2">
-      <label htmlFor={id} className="text-xs font-semibold text-muted-foreground uppercase tracking-wider shrink-0">
-        {label}
-      </label>
-      <div className="relative overflow-hidden rounded-xl">
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="text-xs leading-4 font-medium text-muted-foreground lg:text-sm lg:leading-5 lg:font-semibold">
+        {isSource ? "Tone gốc" : "Tone đích"}
+      </span>
+      <span className="relative">
         <select
-          id={id}
+          id={`key-selector-${variant}`}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className={`
-            appearance-none cursor-pointer relative z-10
-            pl-3 pr-8 py-2
-            w-36
-            rounded-xl text-sm font-semibold
-            bg-white/[0.07] border border-white/[0.1]
-            text-transparent
-            hover:bg-white/[0.12]
-            focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background
-            transition-colors duration-200
-          `}
+          onChange={(event) => onChange(event.target.value)}
+          className="min-h-11 w-full cursor-pointer appearance-none truncate rounded-lg border border-border bg-background py-2 pr-6 pl-2 font-mono text-xs text-foreground transition-colors hover:border-primary focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-primary lg:bg-card lg:pr-8 lg:pl-4 lg:text-sm"
         >
           {CHROMATIC_SCALE.map((key) => (
-            <option key={key} value={key} className="bg-card text-foreground">
+            <option key={key} value={key}>
               {formatKeyLabel(key, mode)}
             </option>
           ))}
         </select>
-        
-        {/* Animated Label */}
-        <div className="pointer-events-none absolute inset-y-0 left-3 right-8 flex items-center justify-start z-0 overflow-hidden">
-          <AnimatePresence mode="popLayout">
-            <motion.span
-              key={displayValue}
-              initial={{ y: -20, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 20, opacity: 0 }}
-              transition={{ duration: 0.25, ease: "easeInOut" }}
-              className="text-sm font-semibold text-white whitespace-nowrap block"
-            >
-              {displayValue}
-            </motion.span>
-          </AnimatePresence>
-        </div>
-
-        <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-0" />
-      </div>
-    </div>
+        <ChevronDown
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-1.5 my-auto size-4 text-muted-foreground lg:right-3"
+        />
+      </span>
+    </label>
   );
 }

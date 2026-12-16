@@ -12,24 +12,24 @@ export default function StatCards({ totals }: StatCardsProps) {
       value: totals.totalPageViews.toLocaleString("vi-VN"),
       description: "Tổng số lần xem trang trong khoảng thời gian",
       icon: Eye,
-      iconColor: "text-blue-500",
-      bgColor: "bg-blue-500/10",
+      iconColor: "text-primary",
+      bgColor: "bg-primary/10",
     },
     {
       title: "Tổng Khách duy nhất (Unique Visitors)",
       value: totals.totalUniqueVisitors.toLocaleString("vi-VN"),
       description: "Tổng lượt khách theo từng ngày cộng lại",
       icon: Users,
-      iconColor: "text-emerald-500",
-      bgColor: "bg-emerald-500/10",
+      iconColor: "text-primary",
+      bgColor: "bg-primary/10",
     },
     {
       title: "Trung bình Lượt xem / Ngày",
       value: totals.averageViewsPerDay.toLocaleString("vi-VN"),
       description: "Tốc độ tương tác trung bình mỗi ngày",
       icon: TrendingUp,
-      iconColor: "text-amber-500",
-      bgColor: "bg-amber-500/10",
+      iconColor: "text-primary",
+      bgColor: "bg-primary/10",
     },
   ];
 
@@ -40,7 +40,7 @@ export default function StatCards({ totals }: StatCardsProps) {
         return (
           <div
             key={c.title}
-            className="p-6 rounded-2xl border border-border bg-card shadow-xs flex flex-col justify-between"
+            className="p-6 rounded-xl border border-border bg-card shadow-sm flex flex-col justify-between"
           >
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium text-muted-foreground">{c.title}</span>

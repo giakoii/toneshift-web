@@ -14,7 +14,7 @@ export default async function LoginPage() {
   return (
     <>
       <div className="text-center mb-7">
-        <h1 className="text-2xl font-bold tracking-tight mb-1.5">Chào mừng trở lại</h1>
+        <h1 className="font-display text-2xl font-bold tracking-tight mb-1.5">Chào mừng trở lại</h1>
         <p className="text-sm text-muted-foreground">Đăng nhập để tiếp tục chuyển tone bài hát</p>
       </div>
       <LoginForm />

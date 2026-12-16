@@ -77,11 +77,11 @@ export default async function AdminAnalyticsPage({ searchParams }: PageProps) {
   }
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-7xl space-y-8">
+    <div className="container mx-auto px-4 py-10 max-w-7xl space-y-8">
       {/* Header & Filter */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Thống kê Truy cập</h1>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">Thống kê Truy cập</h1>
           <p className="text-sm text-muted-foreground mt-1">
             Theo dõi lưu lượng truy cập và hành vi người dùng theo thời gian thực.
           </p>
@@ -90,7 +90,7 @@ export default async function AdminAnalyticsPage({ searchParams }: PageProps) {
       </div>
 
       {fetchError && (
-        <div role="alert" className="p-4 rounded-xl border border-red-500/40 bg-red-500/10 text-red-400 text-sm">
+        <div role="alert" className="p-4 rounded-lg border border-red-700/30 bg-red-50 text-red-800 text-sm">
           {fetchError}
         </div>
       )}
@@ -101,19 +101,19 @@ export default async function AdminAnalyticsPage({ searchParams }: PageProps) {
           <StatCards totals={statsData.totals} />
 
           {/* Biểu đồ xu hướng SVG */}
-          <div className="p-6 rounded-2xl border border-border bg-card shadow-xs">
-            <h2 className="text-lg font-semibold mb-4">Lưu lượng Truy cập theo Ngày</h2>
+          <div className="p-6 rounded-xl border border-border bg-card shadow-sm">
+            <h2 className="font-display text-lg font-semibold mb-4">Lưu lượng Truy cập theo Ngày</h2>
             <VisitChart days={statsData.days} />
           </div>
 
           {/* Hai bảng chi tiết: Chi tiết ngày & Top trang */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            <div className="lg:col-span-2 p-6 rounded-2xl border border-border bg-card shadow-xs">
-              <h2 className="text-lg font-semibold mb-4">Bảng Số liệu Chi tiết</h2>
+            <div className="lg:col-span-2 p-6 rounded-xl border border-border bg-card shadow-sm">
+              <h2 className="font-display text-lg font-semibold mb-4">Bảng Số liệu Chi tiết</h2>
               <DailyStatsTable days={statsData.days} />
             </div>
-            <div className="p-6 rounded-2xl border border-border bg-card shadow-xs">
-              <h2 className="text-lg font-semibold mb-4">Top 10 Trang Xem Nhiều Nhất</h2>
+            <div className="p-6 rounded-xl border border-border bg-card shadow-sm">
+              <h2 className="font-display text-lg font-semibold mb-4">Top 10 Trang Xem Nhiều Nhất</h2>
               {topPagesData && <TopPagesTable pages={topPagesData.pages} />}
             </div>
           </div>

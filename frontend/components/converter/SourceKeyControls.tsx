@@ -2,6 +2,7 @@
 
 import { formatKeyLabel } from "@/lib/key-spelling";
 import { useConverterStore } from "@/store/converterStore";
+import { paperActionClass } from "./workbenchStyles";
 
 export default function SourceKeyControls() {
   const autoSource = useConverterStore((s) => s.autoSource);
@@ -23,14 +24,14 @@ export default function SourceKeyControls() {
       : "";
 
   return (
-    <div className="mb-6 space-y-2 text-center text-sm">
-      <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-        <label className="inline-flex min-h-9 cursor-pointer items-center gap-2">
+    <div className="flex flex-col gap-1 text-xs leading-5 lg:text-[13px]">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2">
           <input
             type="checkbox"
             checked={autoSource}
             onChange={(event) => setAutoSource(event.target.checked)}
-            className="size-4 accent-primary"
+            className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           />
           Tự nhận diện tone gốc
         </label>
@@ -42,7 +43,7 @@ export default function SourceKeyControls() {
               const value = event.target.value;
               setFromMode(value === "major" || value === "minor" ? value : null);
             }}
-            className="min-h-9 rounded-lg border border-border bg-card px-2 text-foreground"
+            className="min-h-11 cursor-pointer rounded-lg border border-border bg-background px-2 text-foreground focus-visible:outline-2 focus-visible:outline-primary lg:bg-card"
           >
             <option value="">Chưa rõ</option>
             <option value="major">Trưởng</option>
@@ -50,14 +51,14 @@ export default function SourceKeyControls() {
           </select>
         </label>
       </div>
-      {status && <p role="status" className="text-muted-foreground">{status}</p>}
+      <p role="status" className="text-muted-foreground empty:hidden">{status}</p>
       {candidates.length > 0 && (
-        <div className="flex flex-wrap items-center justify-center gap-2" aria-label="Gợi ý tone gốc">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Gợi ý tone gốc">
           {candidates.map(({ tonic, mode }) => (
             <button
               key={`${tonic}-${mode}`}
               type="button"
-              className="min-h-9 rounded-lg border border-border bg-card px-3 text-primary hover:bg-card/80"
+              className={paperActionClass}
               onClick={() => applySuggestion(tonic, mode)}
             >
               Dùng {formatKeyLabel(tonic, mode)}

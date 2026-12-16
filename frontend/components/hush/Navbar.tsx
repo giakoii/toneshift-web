@@ -1,239 +1,103 @@
 "use client";
-import React, { useState, useEffect } from "react";
-import { createPortal } from "react-dom";
-import Link from "next/link";
+
 import Image from "next/image";
-import { LogOut, User as UserIcon, Menu, X, BarChart3 } from "lucide-react";
-import { clsx } from "clsx";
-import { useAuth } from "@/components/auth/AuthProvider";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { BarChart3, LogOut, UserRound } from "lucide-react";
+import { useRef } from "react";
 import { logoutAction } from "@/app/(auth)/actions";
+import { useAuth } from "@/components/auth/AuthProvider";
+
+const navigation = [
+  { href: "/", label: "Trang chủ" },
+  { href: "/converter", label: "Đổi tone" },
+  { href: "/performance", label: "Biểu diễn" },
+];
 
 export function Navbar() {
-  const { user, status } = useAuth();
-  const [scrolled, setScrolled] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const pathname = usePathname();
+  const router = useRouter();
+  const { user, status, refresh } = useAuth();
+  const account = useRef<HTMLDetailsElement>(null);
+  const closeAccount = () => {
+    if (account.current) account.current.open = false;
+  };
 
-  useEffect(() => {
-    const handleScroll = () => {
-      setScrolled(window.scrollY > 85);
-    };
-    handleScroll();
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = overflow;
-    };
-  }, [mobileMenuOpen]);
-
-  const closeMobileMenu = () => setMobileMenuOpen(false);
-
-  const mobileSheet = (
-    <div className="md:hidden fixed inset-x-0 top-[76px] bottom-0 z-40 bg-background overflow-y-auto border-t border-border px-6 py-4 space-y-3">
-      <div className="flex flex-col space-y-2">
-        <Link
-          href="/#features"
-          onClick={closeMobileMenu}
-          className="px-3 py-2 text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-card rounded-lg transition-colors"
-        >
-          Tính năng
-        </Link>
-        <Link
-          href="/#converter"
-          onClick={closeMobileMenu}
-          className="px-3 py-2 text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-card rounded-lg transition-colors"
-        >
-          Thử nghiệm
-        </Link>
-        <Link
-          href="/#workflow"
-          onClick={closeMobileMenu}
-          className="px-3 py-2 text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-card rounded-lg transition-colors"
-        >
-          Hướng dẫn
-        </Link>
-        <Link
-          href="/converter"
-          onClick={closeMobileMenu}
-          className="px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10 rounded-lg transition-colors"
-        >
-          Công cụ chuyển tone
-        </Link>
-        {user?.role === "ADMIN" && (
-          <Link
-            href="/admin/analytics"
-            onClick={closeMobileMenu}
-            className="px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10 rounded-lg transition-colors flex items-center gap-2"
-          >
-            <BarChart3 className="w-4 h-4" />
-            Thống kê truy cập (Admin)
-          </Link>
-        )}
-      </div>
-
-      {status !== "authenticated" && (
-        <div className="pt-2 border-t border-border flex flex-col gap-2">
-          <Link
-            href="/login"
-            onClick={closeMobileMenu}
-            className="w-full flex items-center justify-center h-10 rounded-xl border border-border text-foreground text-sm font-semibold hover:bg-card"
-          >
-            Đăng nhập
-          </Link>
-          <Link
-            href="/register"
-            onClick={closeMobileMenu}
-            className="w-full flex items-center justify-center h-10 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:brightness-110"
-          >
-            Đăng ký
-          </Link>
-        </div>
-      )}
-    </div>
-  );
+  async function handleLogout() {
+    await logoutAction();
+    closeAccount();
+    refresh();
+    router.replace("/");
+  }
 
   return (
-    <React.Fragment>
-    <nav
-      className={clsx(
-        "fixed top-0 left-0 right-0 z-50 transition-all duration-300 px-6 md:px-8",
-        scrolled || mobileMenuOpen
-          ? "bg-background/95 backdrop-blur-md border-b border-border shadow-lg"
-          : "bg-background/40 backdrop-blur-sm"
-      )}
-    >
-      <div className="mx-auto max-w-7xl h-[76px] flex items-center justify-between">
-        <Link
-          href="/"
-          onClick={closeMobileMenu}
-          className="flex items-center gap-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-lg px-1 py-0.5"
-          aria-label="ToneShift – Trang chủ"
-        >
-          <Image src="/logo-icon.svg" alt="" width={28} height={28} className="rounded-lg" priority />
-          <span className="font-bold tracking-tight text-xl">ToneShift</span>
+    <header className="relative z-10 border-b border-border bg-background">
+      <div className="mx-auto flex min-h-[60px] max-w-[1200px] items-center justify-between gap-1 px-3 sm:gap-4 sm:px-4 lg:min-h-[72px] lg:px-8">
+        <Link href="/" aria-label="ToneShift – Trang chủ" className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md lg:gap-2">
+          <Image src="/notebook-mark.svg" alt="" width={28} height={28} className="size-5 lg:size-7" />
+          <span className="hidden font-display text-[15px] font-bold min-[360px]:inline sm:text-lg lg:text-xl">ToneShift</span>
         </Link>
-
-        {/* Desktop navigation */}
-        <div className="hidden md:flex items-center gap-8 text-sm font-medium text-muted-foreground">
-          <Link href="/#features" className="hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded px-1 py-0.5">
-            Tính năng
-          </Link>
-          <Link href="/#converter" className="hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded px-1 py-0.5">
-            Thử nghiệm
-          </Link>
-          <Link href="/#workflow" className="hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded px-1 py-0.5">
-            Hướng dẫn
-          </Link>
-        </div>
-
-        {/* Desktop actions & user state */}
-        <div className="hidden md:flex items-center gap-3">
-          {status === "loading" ? (
-            <div className="h-10 w-10" aria-hidden="true" />
-          ) : status === "authenticated" && user ? (
-            <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-3 lg:gap-5">
+          <nav aria-label="Điều hướng chính" className="flex items-center gap-0.5 sm:gap-3 lg:gap-5">
+            {navigation.map(({ href, label }) => (
               <Link
-                href="/converter"
-                className="inline-flex items-center h-10 px-4 rounded-full bg-primary text-primary-foreground font-semibold text-sm hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                key={href}
+                href={href}
+                aria-current={pathname === href ? "page" : undefined}
+                className="inline-flex min-h-11 items-center whitespace-nowrap border-b-2 border-transparent px-1 text-[11px] font-semibold text-muted-foreground transition-colors hover:text-primary aria-[current=page]:border-primary aria-[current=page]:text-primary min-[380px]:px-1.5 min-[380px]:text-xs sm:px-2 sm:text-sm"
               >
-                Chuyển Tone
+                {label}
               </Link>
-              <UserMenu name={user.name} image={user.image} role={user.role} />
-            </div>
-          ) : (
-            <div className="flex items-center gap-3">
-              <Link
-                href="/login"
-                className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded px-2 py-1"
-              >
-                Đăng nhập
-              </Link>
-              <Link
-                href="/register"
-                className="inline-flex items-center h-10 px-5 rounded-full bg-primary text-primary-foreground font-semibold text-sm hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              >
-                Đăng ký
-              </Link>
-            </div>
-          )}
-        </div>
-
-        {/* Mobile menu button */}
-        <div className="flex md:hidden items-center gap-2">
-          {status === "authenticated" && user && (
-            <UserMenu name={user.name} image={user.image} role={user.role} />
-          )}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            aria-label={mobileMenuOpen ? "Đóng menu" : "Mở menu điều hướng"}
-            aria-expanded={mobileMenuOpen}
-            className="flex items-center justify-center w-10 h-10 rounded-xl bg-card border border-border text-foreground hover:bg-card/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            ))}
+          </nav>
+          <details
+            ref={account}
+            className="relative shrink-0"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) closeAccount();
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !event.currentTarget.open) return;
+              closeAccount();
+              event.currentTarget.querySelector("summary")?.focus();
+            }}
           >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
+            <summary
+              className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-lg px-2 text-muted-foreground transition-colors hover:bg-card hover:text-primary [&::-webkit-details-marker]:hidden"
+              aria-label={user ? `Tài khoản của ${user.name}` : "Tài khoản"}
+            >
+              {user?.image ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={user.image} alt="" className="size-6 rounded-full object-cover" />
+              ) : <UserRound size={18} aria-hidden="true" />}
+              <span className="hidden max-w-36 truncate text-sm font-semibold md:inline">{user?.name ?? "Tài khoản"}</span>
+            </summary>
+            <div className="absolute right-0 z-20 mt-1 w-48 rounded-lg border border-border bg-background p-1.5 shadow-sm">
+              {status === "loading" ? (
+                <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Đang tải tài khoản…</p>
+              ) : user ? (
+                <>
+                  {user.role === "ADMIN" && (
+                    <Link href="/admin/analytics" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
+                      <BarChart3 size={16} aria-hidden="true" /> Thống kê truy cập
+                    </Link>
+                  )}
+                  <form action={handleLogout}>
+                    <button type="submit" className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-left text-sm hover:bg-card">
+                      <LogOut size={16} aria-hidden="true" /> Đăng xuất
+                    </button>
+                  </form>
+                </>
+              ) : (
+                <>
+                  <Link href="/login" onClick={closeAccount} className="flex min-h-11 items-center rounded-md px-3 text-sm hover:bg-card">Đăng nhập</Link>
+                  <Link href="/register" onClick={closeAccount} className="flex min-h-11 items-center rounded-md px-3 text-sm font-semibold text-primary hover:bg-card">Đăng ký</Link>
+                </>
+              )}
+            </div>
+          </details>
         </div>
       </div>
-    </nav>
-    {mobileMenuOpen ? createPortal(mobileSheet, document.body) : null}
-    </React.Fragment>
-  );
-}
-
-function UserMenu({ name, image, role }: { name: string; image: string | null; role?: string }) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 h-10 pl-1 pr-3 rounded-full border border-border hover:bg-card transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      >
-        {image ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={image} alt={name} className="w-8 h-8 rounded-full object-cover" />
-        ) : (
-          <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
-            <UserIcon className="w-4 h-4 text-primary" />
-          </div>
-        )}
-        <span className="hidden md:inline text-sm font-medium text-foreground max-w-[120px] truncate">
-          {name}
-        </span>
-      </button>
-
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 mt-2 w-48 rounded-xl border border-border bg-card shadow-2xl z-50 py-1">
-            {role === "ADMIN" && (
-              <Link
-                href="/admin/analytics"
-                onClick={() => setOpen(false)}
-                className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-foreground hover:bg-background/60 transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:bg-background/80 border-b border-border/50"
-              >
-                <BarChart3 className="w-4 h-4 text-primary" />
-                Thống kê truy cập
-              </Link>
-            )}
-            <form action={logoutAction}>
-              <button
-                type="submit"
-                className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-foreground hover:bg-background/60 transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:bg-background/80"
-              >
-                <LogOut className="w-4 h-4" />
-                Đăng xuất
-              </button>
-            </form>
-          </div>
-        </>
-      )}
-    </div>
+    </header>
   );
 }

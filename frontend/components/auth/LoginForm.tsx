@@ -44,7 +44,7 @@ export default function LoginForm() {
         error={fieldError(state.fieldErrors, "password")}
       />
 
-      {state.error && <p className="text-sm text-red-400" role="alert">{state.error}</p>}
+      {state.error && <p className="text-sm text-red-700" role="alert">{state.error}</p>}
 
       <SubmitButton />
 

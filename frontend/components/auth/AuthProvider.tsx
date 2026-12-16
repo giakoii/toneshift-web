@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import type { UserResponse } from "@/types/auth";
 
 type AuthStatus = "loading" | "authenticated" | "unauthenticated";
@@ -8,12 +9,13 @@ type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 interface AuthContextValue {
   user: UserResponse | null;
   status: AuthStatus;
+  refresh: () => void;
 }
 
-const AuthContext = createContext<AuthContextValue>({ user: null, status: "loading" });
+const AuthContext = createContext<AuthContextValue>({ user: null, status: "loading", refresh: () => {} });
 
 /**
- * Loads the current user from /api/session on mount, instead of a Server Component
+ * Loads the current user from /api/session in the browser, instead of a Server Component
  * reading the cookie. Reading it in a Server Component would force the whole app into
  * dynamic rendering just to show the Navbar's auth state — see app/api/session/route.ts.
  *
@@ -21,8 +23,11 @@ const AuthContext = createContext<AuthContextValue>({ user: null, status: "loadi
  * for a frame before the real (possibly signed-in) state arrives.
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [user, setUser] = useState<UserResponse | null>(null);
   const [status, setStatus] = useState<AuthStatus>("loading");
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((current) => current + 1), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,15 +40,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus(data.user ? "authenticated" : "unauthenticated");
       })
       .catch(() => {
-        if (!cancelled) setStatus("unauthenticated");
+        if (cancelled) return;
+        setUser(null);
+        setStatus("unauthenticated");
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [pathname, revision]);
 
-  return <AuthContext.Provider value={{ user, status }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, status, refresh }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

@@ -67,9 +67,31 @@ services:
       API_BASE_URL: http://backend:8080
       SESSION_SECRET: ${SESSION_SECRET}
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET}
+      OMR_WORKER_URL: ${OMR_WORKER_URL:-}
+      OMR_WORKER_TOKEN: ${OMR_WORKER_TOKEN:-}
     ports:
       # Chỉ lắng nghe kết nối nội bộ từ Nginx trên host
       - "127.0.0.1:3000:3000"
+    networks:
+      - toneshift-net
+
+  omr-worker:
+    profiles: ["omr"]
+    build:
+      context: ./omr-worker
+    restart: unless-stopped
+    environment:
+      OMR_WORKER_TOKEN: ${OMR_WORKER_TOKEN:-}
+    cpus: 2
+    mem_limit: 2g
+    pids_limit: 128
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,exec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     networks:
       - toneshift-net
 

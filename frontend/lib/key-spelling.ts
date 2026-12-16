@@ -120,11 +120,14 @@ export function formatKeyLabel(tonic: string, mode: KeyMode | null): string {
  * key. Minor keys include raised sixth and seventh spellings when those pitch
  * classes are not already occupied by a natural-minor degree.
  */
-export function getKeySpelling(tonic: string, mode: KeyMode): KeySpelling {
+export function getKeySpelling(tonic: string, mode: KeyMode, preserveTonicSpelling = false): KeySpelling {
   const tonicPitch = normalizeTonic(tonic);
-  const conventionalTonic = CONVENTIONAL_TONICS[mode][tonicPitch];
+  const tonicName = preserveTonicSpelling
+    ? tonic.trim().replace(/♯/g, "#").replace(/♭/g, "b")
+    : CONVENTIONAL_TONICS[mode][tonicPitch];
+  const spelledTonic = tonicName.charAt(0).toUpperCase() + tonicName.slice(1).toLowerCase();
   const intervals = mode === "major" ? MAJOR_INTERVALS : MINOR_INTERVALS;
-  const tonicLetterIndex = LETTERS.indexOf(tonicLetter(conventionalTonic));
+  const tonicLetterIndex = LETTERS.indexOf(tonicLetter(spelledTonic));
   const notes = new Map<number, string>();
 
   intervals.forEach((interval, degree) => {
@@ -151,7 +154,7 @@ export function getKeySpelling(tonic: string, mode: KeyMode): KeySpelling {
   }
 
   return {
-    tonic: conventionalTonic,
+    tonic: spelledTonic,
     notes,
     prefersFlats: usesFlats,
   };

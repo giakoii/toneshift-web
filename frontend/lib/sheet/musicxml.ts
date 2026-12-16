@@ -1,0 +1,409 @@
+import { DOMParser, type Element } from "@xmldom/xmldom";
+import { Unzip, UnzipInflate } from "fflate";
+import { MAX_SHEET_FILE_BYTES } from "@/lib/sheet/files";
+import type {
+  SheetEvent,
+  SheetKey,
+  SheetMeasure,
+  SheetPart,
+  SheetPitch,
+  SheetScore,
+  SheetStep,
+} from "@/lib/sheet/types";
+
+const MAX_XML_BYTES = MAX_SHEET_FILE_BYTES;
+const MAX_MANIFEST_BYTES = 64 * 1024;
+const MAX_ARCHIVE_ENTRIES = 1024;
+const MAX_NOTES = 40_000;
+const MAX_MEASURES = 12_000;
+const MAX_PARTS = 128;
+const MAX_TITLE_LENGTH = 512;
+const MAX_PART_NAME_LENGTH = 256;
+const MAX_PART_ID_LENGTH = 128;
+const MAX_NUMBER_LENGTH = 64;
+const MAX_ROOTFILE_PATH_LENGTH = 1024;
+const ARCHIVE_CHUNK_BYTES = 4096;
+const MANIFEST_PATH = "META-INF/container.xml";
+const MUSICXML_MEDIA_TYPE = "application/vnd.recordare.musicxml+xml";
+const TIMING_EPSILON = 1e-9;
+const MAX_MEASURE_QUARTERS = 4096;
+
+const externalDoctype = /^<!DOCTYPE\s+(?:score-partwise|score-timewise|container)\s+(?:(?:PUBLIC\s+(?:"[^"<>]*"|'[^'<>]*')\s+)|SYSTEM\s+)(?:"[^"<>]*"|'[^'<>]*')\s*>/;
+
+interface ScoreBudget {
+  notes: number;
+  measures: number;
+}
+
+interface PartState {
+  divisions?: number;
+  part: SheetPart;
+}
+
+interface NoteAnchor {
+  onset: number;
+  duration: number;
+  isRest: boolean;
+  groups: SheetEvent[];
+}
+
+function children(element: Element): Element[] {
+  const result: Element[] = [];
+  for (let node = element.firstChild; node; node = node.nextSibling) {
+    if (node.nodeType === 1) result.push(node as Element);
+  }
+  return result;
+}
+
+function child(element: Element, localName: string): Element | undefined {
+  return children(element).find((node) => node.localName === localName);
+}
+
+function childText(element: Element, localName: string): string {
+  return child(element, localName)?.textContent?.trim() ?? "";
+}
+
+function boundedText(value: string, label: string, limit: number): string {
+  if (value.length > limit) throw new Error(`${label} vượt quá ${limit} ký tự.`);
+  return value;
+}
+
+function partId(node: Element): string {
+  return boundedText(node.getAttribute("id")?.trim() ?? "", "Mã phần nhạc", MAX_PART_ID_LENGTH);
+}
+
+function stripExternalDoctype(xml: string, description: string): string {
+  const markers = /<!--|<!\[CDATA\[|<\?|<!DOCTYPE\b|<!ENTITY\b/g;
+  let doctype: { start: number; end: number } | undefined;
+  let prologueEnd = 0;
+  let inPrologue = true;
+  let markup: RegExpExecArray | null;
+
+  // Skip complete comments, CDATA sections, and instructions in one pass.
+  // Checking their closers directly keeps malformed input linear to scan.
+  while ((markup = markers.exec(xml))) {
+    const marker = markup[0];
+    const offset = markup.index;
+    if (inPrologue && (marker === "<![CDATA[" || xml.slice(prologueEnd, offset).trim())) inPrologue = false;
+    if (marker === "<!DOCTYPE" || marker === "<!ENTITY") {
+      const match = marker === "<!DOCTYPE" && externalDoctype.exec(xml.slice(offset));
+      if (match) {
+        if (doctype || !inPrologue) throw new Error(`${description} có khai báo DOCTYPE sai vị trí.`);
+        doctype = { start: offset, end: offset + match[0].length };
+        markers.lastIndex = doctype.end;
+        prologueEnd = markers.lastIndex;
+        continue;
+      }
+      throw new Error(`${description} chứa khai báo DOCTYPE hoặc thực thể XML không được hỗ trợ.`);
+    }
+
+    const closer = marker === "<!--" ? "-->" : marker === "<?" ? "?>" : "]]>";
+    const end = xml.indexOf(closer, markers.lastIndex);
+    if (end < 0) throw new Error(`${description} có cấu trúc XML không hợp lệ.`);
+    markers.lastIndex = end + closer.length;
+    if (inPrologue) prologueEnd = markers.lastIndex;
+  }
+
+  return doctype ? xml.slice(0, doctype.start) + xml.slice(doctype.end) : xml;
+}
+
+function parseXmlRoot(xml: string, description: string): Element {
+  const safeXml = stripExternalDoctype(xml, description);
+  try {
+    const root = new DOMParser({
+      onError: (_level, message) => { throw new Error(message); },
+    }).parseFromString(safeXml, "application/xml").documentElement;
+    if (root) return root;
+  } catch {
+    throw new Error(`${description} có cấu trúc XML không hợp lệ.`);
+  }
+  throw new Error(`${description} trống.`);
+}
+
+function decimal(value: string, label: string): number {
+  const number = Number(value);
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(number)) {
+    throw new Error(`${label} không hợp lệ.`);
+  }
+  return number;
+}
+
+function parseKey(element: Element): SheetKey {
+  const fifthsText = childText(element, "fifths");
+  if (!fifthsText) throw new Error("Chưa hỗ trợ hóa biểu phi truyền thống.");
+  const fifths = decimal(fifthsText, "Hóa biểu");
+  if (!Number.isInteger(fifths) || Math.abs(fifths) > 7) {
+    throw new Error("Hóa biểu chỉ có thể chứa tối đa bảy dấu thăng hoặc dấu giáng.");
+  }
+  const mode = childText(element, "mode");
+  return { fifths, mode: mode === "major" || mode === "minor" ? mode : null };
+}
+
+function parsePitch(element: Element): SheetPitch {
+  const step = childText(element, "step");
+  if (!/^[A-G]$/.test(step)) throw new Error("Tên nốt ghi trên bản nhạc không hợp lệ.");
+  const octave = decimal(childText(element, "octave"), "Quãng tám của nốt");
+  if (!Number.isInteger(octave) || octave < 0 || octave > 9) {
+    throw new Error("Quãng tám của nốt phải là số nguyên từ 0 đến 9.");
+  }
+  const alterElement = child(element, "alter");
+  const alter = alterElement ? decimal(alterElement.textContent?.trim() ?? "", "Dấu hóa của nốt") : 0;
+  if (!Number.isInteger(alter)) throw new Error("Chưa hỗ trợ nốt có dấu hóa vi cung.");
+  if (Math.abs(alter) > 3) throw new Error("Chỉ hỗ trợ dấu hóa làm thay đổi cao độ tối đa ba nửa cung.");
+  return { step: step as SheetStep, alter, octave };
+}
+
+function readDuration(element: Element, state: PartState): number {
+  if (state.divisions === undefined) throw new Error("Bản nhạc thiếu giá trị divisions để xác định trường độ.");
+  const duration = decimal(childText(element, "duration"), `Trường độ của ${element.localName}`);
+  const quarters = duration / state.divisions;
+  if (!(quarters > 0) || quarters > MAX_MEASURE_QUARTERS) {
+    throw new Error(`Trường độ của ${element.localName} nằm ngoài phạm vi hỗ trợ.`);
+  }
+  return quarters;
+}
+
+function parseMeasureAt(element: Element, measure: SheetMeasure, state: PartState, budget: ScoreBudget) {
+  let cursor = 0;
+  let anchor: NoteAnchor | undefined;
+  const appendEvent = (event: Omit<SheetEvent, "id">): SheetEvent => {
+    const id = `${state.part.measures.length}:${measure.events.length + 1}`;
+    const result = { id, ...event };
+    measure.events.push(result);
+    return result;
+  };
+
+  for (const node of children(element)) {
+    if (node.localName === "attributes") {
+      const divisions = child(node, "divisions");
+      if (divisions) {
+        state.divisions = decimal(divisions.textContent?.trim() ?? "", "Giá trị divisions");
+        if (state.divisions <= 0) throw new Error("Giá trị divisions phải lớn hơn 0.");
+      }
+      for (const keyElement of children(node).filter((attribute) => attribute.localName === "key")) {
+        const key = parseKey(keyElement);
+        if (cursor > TIMING_EPSILON) throw new Error("Chưa hỗ trợ đổi hóa biểu giữa ô nhịp.");
+        if (measure.key && (measure.key.fifths !== key.fifths || measure.key.mode !== key.mode)) {
+          throw new Error("Chưa hỗ trợ nhiều hóa biểu khác nhau trong cùng một ô nhịp.");
+        }
+        measure.key = key;
+      }
+      continue;
+    }
+
+    if (node.localName === "backup" || node.localName === "forward") {
+      const value = readDuration(node, state);
+      cursor += node.localName === "backup" ? -value : value;
+      if (cursor > MAX_MEASURE_QUARTERS || cursor < -TIMING_EPSILON) {
+        throw new Error(`Vị trí của ${node.localName} nằm ngoài ô nhịp.`);
+      }
+      cursor = Math.max(0, cursor);
+      anchor = undefined;
+      continue;
+    }
+
+    if (node.localName !== "note") continue;
+    if (++budget.notes > MAX_NOTES) throw new Error("Bản nhạc có quá nhiều nốt.");
+    const grace = Boolean(child(node, "grace"));
+    const duration = grace ? 0 : readDuration(node, state);
+    const isRest = Boolean(child(node, "rest"));
+    const pitchElement = child(node, "pitch");
+    if (!isRest && !pitchElement) throw new Error("Chưa hỗ trợ nốt không có cao độ ghi trên bản nhạc.");
+    if (isRest && pitchElement) throw new Error("Dấu lặng có thông tin cao độ không hợp lệ.");
+    const pitch = pitchElement ? parsePitch(pitchElement) : undefined;
+    const staff = boundedText(childText(node, "staff") || "1", "Số khuông nhạc", MAX_NUMBER_LENGTH);
+    const voice = boundedText(childText(node, "voice") || "1", "Mã bè nhạc", MAX_NUMBER_LENGTH);
+
+    if (child(node, "chord")) {
+      if (!anchor || anchor.isRest || !pitch || grace !== (anchor.duration === 0)) {
+        throw new Error("Nốt trong hợp âm thiếu nốt đứng trước có cùng vị trí.");
+      }
+      // A cross-staff or shorter chord note needs its own event at the same onset.
+      const group = anchor.groups.find((event) =>
+        event.staff === staff && event.voice === voice && event.duration === duration);
+      if (group) group.pitches.push(pitch);
+      else anchor.groups.push(appendEvent({ staff, voice, onset: anchor.onset, duration, pitches: [pitch] }));
+      continue;
+    }
+
+    const event = appendEvent({ staff, voice, onset: cursor, duration, pitches: pitch ? [pitch] : [] });
+    anchor = { onset: cursor, duration, isRest, groups: [event] };
+    cursor += duration;
+    if (cursor > MAX_MEASURE_QUARTERS) throw new Error("Vị trí của nốt nằm ngoài ô nhịp.");
+  }
+
+  measure.events.sort((left, right) => left.onset - right.onset);
+}
+
+function appendMeasure(source: Element, contents: Element | undefined, state: PartState, budget: ScoreBudget) {
+  if (++budget.measures > MAX_MEASURES) throw new Error("Bản nhạc có quá nhiều ô nhịp.");
+  const number = boundedText(source.getAttribute("number")?.trim() || String(state.part.measures.length + 1),
+    "Số ô nhịp", MAX_NUMBER_LENGTH);
+  const measure: SheetMeasure = { number, events: [] };
+  state.part.measures.push(measure);
+  if (!contents) return;
+
+  try {
+    parseMeasureAt(contents, measure, state, budget);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${state.part.name}, ô nhịp ${number}. ${message}`);
+  }
+}
+
+export function parseMusicXml(xml: string): SheetScore {
+  if (xml.length > MAX_XML_BYTES || new TextEncoder().encode(xml).byteLength > MAX_XML_BYTES) {
+    throw new Error("Nội dung MusicXML vượt quá giới hạn 8 MiB.");
+  }
+  const root = parseXmlRoot(xml, "Tệp MusicXML");
+  if (root.localName !== "score-partwise" && root.localName !== "score-timewise") {
+    throw new Error("Tệp XML này không chứa bản nhạc MusicXML.");
+  }
+
+  const work = child(root, "work");
+  const title = boundedText(childText(root, "movement-title") || (work && childText(work, "work-title")) ||
+    "Bản nhạc chưa có tên", "Tên bản nhạc", MAX_TITLE_LENGTH);
+  const partList = child(root, "part-list");
+  const parts = new Map<string, PartState>();
+  const budget = { measures: 0, notes: 0 };
+
+  function addPart(id: string, name = id): PartState {
+    if (!id) throw new Error("Một phần nhạc trong MusicXML thiếu mã định danh.");
+    if (parts.has(id)) throw new Error(`Mã phần nhạc ${id} bị trùng trong MusicXML.`);
+    if (parts.size >= MAX_PARTS) throw new Error("Bản nhạc có quá nhiều phần nhạc.");
+    const state = { part: { id, name, measures: [] } };
+    parts.set(id, state);
+    return state;
+  }
+
+  if (partList) {
+    for (const node of children(partList)) {
+      if (node.localName !== "score-part") continue;
+      const id = partId(node);
+      const name = boundedText(childText(node, "part-name") || id, "Tên phần nhạc", MAX_PART_NAME_LENGTH);
+      addPart(id, name);
+    }
+  }
+
+  if (root.localName === "score-partwise") {
+    const importedParts = new Set<string>();
+    for (const node of children(root)) {
+      if (node.localName !== "part") continue;
+      const id = partId(node);
+      if (importedParts.has(id)) throw new Error(`Mã phần nhạc ${id} bị trùng trong MusicXML.`);
+      importedParts.add(id);
+      const state = parts.get(id) ?? addPart(id);
+      for (const measure of children(node)) {
+        if (measure.localName === "measure") appendMeasure(measure, measure, state, budget);
+      }
+    }
+  } else {
+    const earlierMeasures: Element[] = [];
+    for (const measure of children(root)) {
+      if (measure.localName !== "measure") continue;
+      if (earlierMeasures.length >= MAX_MEASURES) throw new Error("Bản nhạc có quá nhiều ô nhịp.");
+      const contents = new Map<string, Element>();
+      for (const node of children(measure)) {
+        if (node.localName !== "part") continue;
+        const id = partId(node);
+        if (contents.has(id)) throw new Error(`Mã phần nhạc ${id} bị trùng trong cùng một ô nhịp.`);
+        contents.set(id, node);
+        if (!parts.has(id)) {
+          const state = addPart(id);
+          for (const earlier of earlierMeasures) appendMeasure(earlier, undefined, state, budget);
+        }
+      }
+      for (const [id, state] of parts) appendMeasure(measure, contents.get(id), state, budget);
+      earlierMeasures.push(measure);
+    }
+  }
+
+  const scoreParts = [...parts.values()].map(({ part }) => part).filter((part) => part.measures.length > 0);
+  if (!scoreParts.length) throw new Error("Bản nhạc MusicXML không có phần nhạc nào chứa ô nhịp.");
+  return { title, parts: scoreParts };
+}
+
+function readArchiveEntry(bytes: Uint8Array, path: string, limit: number): Uint8Array {
+  const chunks: Uint8Array[] = [];
+  const tooLarge = new Error(`Mục ${path} trong tệp MXL vượt quá giới hạn dung lượng giải nén.`);
+  let size = 0;
+  let entries = 0;
+  let found = false;
+  let finished = false;
+  const archive = new Unzip((entry) => {
+    if (++entries > MAX_ARCHIVE_ENTRIES) throw new Error("Tệp MXL chứa quá nhiều mục.");
+    if (entry.name !== path) return;
+    if (found) throw new Error(`Tệp MXL chứa nhiều mục trùng đường dẫn ${path}.`);
+    found = true;
+    if (entry.originalSize !== undefined && entry.originalSize > limit) throw tooLarge;
+    if (entry.compression !== 0 && entry.compression !== 8) {
+      throw new Error(`Mục ${path} sử dụng phương thức nén chưa được hỗ trợ.`);
+    }
+    entry.ondata = (error, chunk, final) => {
+      if (error === tooLarge) throw tooLarge;
+      if (error) throw new Error(`Mục ${path} trong tệp MXL bị hỏng.`);
+      size += chunk.byteLength;
+      if (size > limit) throw tooLarge;
+      chunks.push(chunk);
+      finished = final;
+    };
+    entry.start();
+  });
+  archive.register(UnzipInflate);
+
+  // Input chunks cap a single inflate step before its output hits the size check.
+  try {
+    for (let offset = 0; offset < bytes.length; offset += ARCHIVE_CHUNK_BYTES) {
+      const end = Math.min(offset + ARCHIVE_CHUNK_BYTES, bytes.length);
+      archive.push(bytes.subarray(offset, end), end === bytes.length);
+    }
+  } catch (error) {
+    if (error instanceof Error && "code" in error) throw new Error("Cấu trúc tệp MXL không hợp lệ hoặc bị thiếu dữ liệu.");
+    throw error;
+  }
+  if (!found) throw new Error(`Tệp MXL thiếu mục ${path}.`);
+  if (!finished) throw new Error(`Mục ${path} trong tệp MXL bị thiếu dữ liệu.`);
+
+  const result = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
+function decodeXml(bytes: Uint8Array): string {
+  let encoding = "utf-8";
+  if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0x3c && bytes[1] === 0)) encoding = "utf-16le";
+  if ((bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0 && bytes[1] === 0x3c)) encoding = "utf-16be";
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("Tệp MusicXML phải sử dụng mã hóa UTF-8 hoặc UTF-16 hợp lệ.");
+  }
+}
+
+function rootfilePath(manifest: Uint8Array): string {
+  const root = parseXmlRoot(decodeXml(manifest), "Tệp khai báo của MXL");
+  const rootfiles = child(root, "rootfiles");
+  if (root.localName !== "container" || !rootfiles) throw new Error("Tệp khai báo của MXL không hợp lệ.");
+  const entries = children(rootfiles).filter((node) => node.localName === "rootfile");
+  const score = entries.find((node) => node.getAttribute("media-type") === MUSICXML_MEDIA_TYPE) ??
+    entries.find((node) => !node.hasAttribute("media-type"));
+  const path = score?.getAttribute("full-path");
+  if (!path) throw new Error("Tệp khai báo của MXL không chỉ định đường dẫn đến bản nhạc.");
+  return boundedText(path, "Đường dẫn đến bản nhạc trong tệp khai báo MXL", MAX_ROOTFILE_PATH_LENGTH);
+}
+
+export async function readSheetScore(bytes: ArrayBuffer): Promise<SheetScore> {
+  const input = new Uint8Array(bytes);
+  const zip = input[0] === 0x50 && input[1] === 0x4b &&
+    ((input[2] === 0x03 && input[3] === 0x04) || (input[2] === 0x05 && input[3] === 0x06));
+  if (input.length > MAX_SHEET_FILE_BYTES) throw new Error("Tệp MusicXML vượt quá giới hạn 8 MiB.");
+  if (!zip) return parseMusicXml(decodeXml(input));
+
+  const manifest = readArchiveEntry(input, MANIFEST_PATH, MAX_MANIFEST_BYTES);
+  const score = readArchiveEntry(input, rootfilePath(manifest), MAX_XML_BYTES);
+  return parseMusicXml(decodeXml(score));
+}

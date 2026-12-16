@@ -11,6 +11,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 const navigation = [
   { href: "/", label: "Trang chủ" },
   { href: "/converter", label: "Đổi tone" },
+  { href: "/sheet", label: "Đọc sheet" },
   { href: "/performance", label: "Biểu diễn" },
 ];
 
@@ -44,7 +45,7 @@ export function Navbar() {
                 key={href}
                 href={href}
                 aria-current={pathname === href ? "page" : undefined}
-                className="inline-flex min-h-11 items-center whitespace-nowrap border-b-2 border-transparent px-1 text-[11px] font-semibold text-muted-foreground transition-colors hover:text-primary aria-[current=page]:border-primary aria-[current=page]:text-primary min-[380px]:px-1.5 min-[380px]:text-xs sm:px-2 sm:text-sm"
+                className={`${href === "/" ? "hidden sm:inline-flex" : "inline-flex"} min-h-11 items-center whitespace-nowrap border-b-2 border-transparent px-1 text-[11px] font-semibold text-muted-foreground transition-colors hover:text-primary aria-[current=page]:border-primary aria-[current=page]:text-primary min-[380px]:px-1.5 min-[380px]:text-xs sm:px-2 sm:text-sm`}
               >
                 {label}
               </Link>

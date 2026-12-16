@@ -1,0 +1,23 @@
+export const MAX_SCAN_BYTES = 4 * 1024 * 1024;
+export const MAX_SHEET_FILE_BYTES = 8 * 1024 * 1024;
+
+export type ScanContentType = "application/pdf" | "image/png" | "image/jpeg";
+
+const SCAN_SIGNATURES: Record<ScanContentType, readonly number[]> = {
+  "application/pdf": [0x25, 0x50, 0x44, 0x46, 0x2d],
+  "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  "image/jpeg": [0xff, 0xd8, 0xff],
+};
+
+export function scanContentType(fileName: string): ScanContentType | null {
+  const extension = fileName.toLowerCase().split(".").pop();
+  if (extension === "pdf") return "application/pdf";
+  if (extension === "png") return "image/png";
+  if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
+  return null;
+}
+
+export function matchesScanContent(buffer: ArrayBuffer, type: ScanContentType): boolean {
+  const bytes = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 8));
+  return SCAN_SIGNATURES[type].every((byte, offset) => bytes[offset] === byte);
+}

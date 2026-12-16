@@ -1,0 +1,342 @@
+import { ArrowRight, Clipboard, Download, Music2, SlidersHorizontal } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { paperActionClass, primaryActionClass } from "@/components/converter/workbenchStyles";
+import { WESTERN_TO_VIET } from "@/constants/musical-keys";
+import type { KeyMode } from "@/lib/key-spelling";
+import { detectSheetKey, formatSheetEvents } from "@/lib/sheet/transpose";
+import type { SheetNotation, SheetTransposition } from "@/lib/sheet/transpose";
+import type { SheetEvent, SheetPart, SheetPitch, SheetScore } from "@/lib/sheet/types";
+import SheetReview from "./SheetReview";
+
+const cardClass = "grid min-w-0 content-start gap-3 rounded-xl border border-border bg-card p-4 lg:gap-4 lg:p-6";
+const captionClass = "grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground";
+const selectClass = "min-h-11 w-full min-w-0 cursor-pointer rounded-lg border border-border bg-background px-2.5 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-55";
+const majorKeys = ["C", "C#", "Db", "D", "Eb", "E", "F", "F#", "Gb", "G", "Ab", "A", "Bb", "B", "Cb"];
+const minorKeys = ["C", "C#", "D", "D#", "Eb", "E", "F", "F#", "G", "G#", "Ab", "A", "A#", "Bb", "B"];
+const allKeys = ["C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B", "Cb"];
+
+type Source = { tonic: string; mode: KeyMode | null };
+
+function specificKeyLabel(tonic: string, mode: KeyMode | null) {
+  const letter = tonic[0];
+  const accidental = tonic.slice(1).replace(/#/g, "♯").replace(/b/g, "♭");
+  const name = `${WESTERN_TO_VIET[letter] ?? letter}${accidental}`;
+  const modeLabel = mode === "major" ? " trưởng" : mode === "minor" ? " thứ" : "";
+  return `${letter}${accidental} (${name}${modeLabel})`;
+}
+
+function keyOptions(mode: KeyMode | null, selection: string) {
+  const keys = mode === "major" ? majorKeys : mode === "minor" ? minorKeys : allKeys;
+  const values = selection && !keys.includes(selection) ? [...keys, selection] : keys;
+  return values.map((value) => ({ value, label: specificKeyLabel(value, mode) }));
+}
+
+function createOutput(part: SheetPart, notation: SheetNotation, transposition: SheetTransposition) {
+  const lanes = new Map<string, { label: string; bars: Map<number, SheetEvent[]> }>();
+  for (const [index, measure] of part.measures.entries()) {
+    for (const event of measure.events) {
+      const key = JSON.stringify([event.staff, event.voice]);
+      let lane = lanes.get(key);
+      if (!lane) {
+        lane = { label: `Khuông ${event.staff} · Bè ${event.voice}`, bars: new Map() };
+        lanes.set(key, lane);
+      }
+      const events = lane.bars.get(index);
+      if (events) events.push(event);
+      else lane.bars.set(index, [event]);
+    }
+  }
+
+  if (lanes.size === 1) {
+    const measures = part.measures.map(({ events }) => formatSheetEvents(events, notation, transposition));
+    const lines: string[] = [];
+    for (let start = 0; start < measures.length; start += 4) {
+      lines.push(`| ${measures.slice(start, start + 4).join(" | ")} |`);
+    }
+    return lines.join("\n");
+  }
+
+  return [...lanes.values()].map(({ label, bars }) => {
+    const lines = [label];
+    let start = 0;
+    let last = -1;
+    let run: string[] = [];
+    function appendRun() {
+      if (!run.length) return;
+      lines.push(`Ô ${part.measures[start].number} | ${run.join(" | ")} |`);
+      run = [];
+    }
+
+    for (const [index, events] of bars) {
+      if (index !== last + 1 || run.length === 4) appendRun();
+      if (!run.length) start = index;
+      run.push(formatSheetEvents(events, notation, transposition));
+      last = index;
+    }
+    appendRun();
+    return lines.join("\n");
+  }).join("\n\n");
+}
+
+function downloadText(text: string, fileName: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${fileName.replace(/\.[^.]+$/, "") || "bannhac"}-doi-tone.txt`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export default function SheetWorkspace({ score, fileName }: { score: SheetScore; fileName: string }) {
+  const [partIndex, setPartIndex] = useState(0);
+  const [staff, setStaff] = useState("");
+  const [voice, setVoice] = useState("");
+  const [measureIndex, setMeasureIndex] = useState(0);
+  const [edits, setEdits] = useState<Map<number, Map<string, SheetPitch[]>>>(() => new Map());
+  const [manual, setManual] = useState<Source | null>(null);
+  const [destination, setDestination] = useState("");
+  const [direction, setDirection] = useState<SheetTransposition["direction"]>("up");
+  const [notation, setNotation] = useState<SheetNotation>("solfege");
+  const [result, setResult] = useState<Record<SheetNotation, string> | null>(null);
+  const [copyStatus, setCopyStatus] = useState("");
+  const [conversionError, setConversionError] = useState("");
+  const outputRef = useRef<HTMLTextAreaElement>(null);
+
+  const part = useMemo(() => {
+    const original = score.parts[partIndex];
+    const changed = edits.get(partIndex);
+    if (!original || !changed?.size) return original;
+    return {
+      ...original,
+      measures: original.measures.map((measure) => ({
+        ...measure,
+        events: measure.events.map((event) => {
+          const pitches = changed.get(event.id);
+          return pitches ? { ...event, pitches } : event;
+        }),
+      })),
+    };
+  }, [edits, partIndex, score.parts]);
+
+  const allEvents = useMemo(() => part?.measures.flatMap(({ events }) => events) ?? [], [part]);
+  const staffs = [...new Set(allEvents.map((event) => event.staff))];
+  const voices = [...new Set(allEvents.filter((event) => !staff || event.staff === staff).map((event) => event.voice))];
+  const filtered = useMemo(() => part && (staff || voice) ? {
+    ...part,
+    measures: part.measures.map((measure) => ({
+      ...measure,
+      events: measure.events.filter((event) => (!staff || staff === event.staff) && (!voice || voice === event.voice)),
+    })),
+  } : part, [part, staff, voice]);
+
+  const detected = useMemo(() => part ? detectSheetKey(part, { staff: staff || undefined, voice: voice || undefined }) : null, [part, staff, voice]);
+  const source = manual ?? { tonic: detected?.tonic ?? "", mode: detected?.mode ?? null };
+  const ready = Boolean(source.tonic && destination && filtered?.measures.some(({ events }) => events.length));
+  const output = result?.[notation] ?? "";
+
+  function invalidateResult() {
+    setResult(null);
+    setCopyStatus("");
+    setConversionError("");
+  }
+
+  async function copyOutput() {
+    try {
+      await navigator.clipboard.writeText(output);
+      setCopyStatus("Đã sao chép bản nhạc.");
+    } catch {
+      outputRef.current?.select();
+      setCopyStatus("Trình duyệt đã chọn nội dung. Nhấn Ctrl+C hoặc ⌘C để sao chép.");
+    }
+  }
+
+  if (!part || !filtered) return <p role="alert" className="text-sm/6 text-danger">Tệp này không chứa phần nhạc để chỉnh sửa.</p>;
+
+  return (
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-6">
+      <section className={cardClass} aria-labelledby="sheet-review">
+        <header className="min-w-0 border-b border-border pb-3">
+          <div className="flex items-center gap-2.5">
+            <Music2 size={21} className="shrink-0 text-primary" aria-hidden="true" />
+            <h2 id="sheet-review" className="font-display text-xl lg:text-2xl">Rà soát nốt gốc</h2>
+          </div>
+          <p className="mt-1 text-sm/6 text-muted-foreground wrap-anywhere">{score.title || fileName}</p>
+        </header>
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <div className={captionClass}>
+            <label htmlFor="sheet-part">Phần nhạc</label>
+            <select id="sheet-part" value={partIndex} className={selectClass} onChange={(event) => {
+              setPartIndex(Number(event.target.value));
+              setStaff("");
+              setVoice("");
+              setMeasureIndex(0);
+              setManual(null);
+              invalidateResult();
+            }}>
+              {score.parts.map(({ id, name }, index) => <option value={index} key={id}>{name}</option>)}
+            </select>
+          </div>
+          <div className={captionClass}>
+            <label htmlFor="sheet-staff">Khuông</label>
+            <select id="sheet-staff" className={selectClass} value={staff} disabled={staffs.length <= 1} onChange={(event) => {
+              setStaff(event.target.value);
+              setVoice("");
+              invalidateResult();
+            }}>
+              <option value="">{staffs.length === 1 ? `Khuông ${staffs[0]}` : "Tất cả khuông"}</option>
+              {staffs.length > 1 && staffs.map((item) => <option value={item} key={item}>Khuông {item}</option>)}
+            </select>
+          </div>
+          <div className={captionClass}>
+            <label htmlFor="sheet-voice">Bè</label>
+            <select id="sheet-voice" className={selectClass} value={voice} disabled={voices.length <= 1} onChange={(event) => {
+              setVoice(event.target.value);
+              invalidateResult();
+            }}>
+              <option value="">{voices.length === 1 ? `Bè ${voices[0]}` : "Tất cả bè"}</option>
+              {voices.length > 1 && voices.map((item) => <option value={item} key={item}>Bè {item}</option>)}
+            </select>
+          </div>
+        </div>
+        <p className="text-xs/5 text-muted-foreground">Chọn một nốt hoặc dấu lặng để sửa trong ô nhịp hiện tại.</p>
+        <SheetReview
+          key={JSON.stringify([partIndex, staff, voice])}
+          measures={filtered.measures}
+          measureIndex={measureIndex}
+          onMeasure={setMeasureIndex}
+          onEdit={(eventId, pitches) => {
+            setEdits((previous) => {
+              const next = new Map(previous);
+              const changedPart = new Map(next.get(partIndex));
+              changedPart.set(eventId, pitches);
+              next.set(partIndex, changedPart);
+              return next;
+            });
+            invalidateResult();
+          }}
+        />
+      </section>
+
+      <div className="grid min-w-0 gap-4 lg:gap-6">
+        <section className={cardClass} aria-labelledby="sheet-keys">
+          <div className="flex items-center gap-2.5 border-b border-border pb-3">
+            <SlidersHorizontal size={21} className="shrink-0 text-primary" aria-hidden="true" />
+            <h2 id="sheet-keys" className="font-display text-xl lg:text-2xl">Chọn tone</h2>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className={captionClass}>
+              <label htmlFor="sheet-from">Tone gốc</label>
+              <select id="sheet-from" className={selectClass} value={source.tonic} onChange={(event) => {
+                setManual({ ...source, tonic: event.target.value });
+                invalidateResult();
+              }}>
+                <option value="">Chọn tone gốc</option>
+                {keyOptions(source.mode, source.tonic).map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
+              </select>
+            </div>
+            <div className={captionClass}>
+              <label htmlFor="sheet-mode">Giọng gốc</label>
+              <select id="sheet-mode" className={selectClass} value={source.mode ?? ""} onChange={(event) => {
+                const mode = event.target.value as KeyMode | "";
+                setManual({ ...source, mode: mode || null });
+                invalidateResult();
+              }}>
+                <option value="">Chưa rõ</option>
+                <option value="major">Trưởng</option>
+                <option value="minor">Thứ</option>
+              </select>
+            </div>
+          </div>
+          {manual ? (
+            <button type="button" className={`${paperActionClass} justify-self-start`} onClick={() => { setManual(null); invalidateResult(); }}>Tự nhận diện lại tone gốc</button>
+          ) : (
+            <div className="grid gap-2">
+              <p role="status" className="text-xs/5 text-muted-foreground">
+                {detected?.source === "signature" && source.tonic ? `Tone khai báo trong tệp: ${specificKeyLabel(source.tonic, source.mode)}.`
+                  : detected?.source === "detected" && source.tonic ? `Tone nhận diện từ nốt: ${specificKeyLabel(source.tonic, source.mode)}.`
+                    : detected?.suggestions.length ? "Chưa đủ chắc chắn để chọn tone gốc. Kiểm tra và chọn một gợi ý."
+                      : "Chưa xác định được tone gốc. Hãy chọn tone bạn biết."}
+              </p>
+              {(!source.tonic || !source.mode) && Boolean(detected?.suggestions.length) && (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Gợi ý tone gốc">
+                  {detected?.suggestions.slice(0, 2).map(({ tonic, mode }) => (
+                    <button type="button" key={`${tonic}-${mode}`} className={paperActionClass} onClick={() => { setManual({ tonic, mode }); invalidateResult(); }}>
+                      {specificKeyLabel(tonic, mode)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2.5 border-t border-border pt-3">
+            <div className={captionClass}>
+              <label htmlFor="sheet-to">Tone đích</label>
+              <select id="sheet-to" className={selectClass} value={destination} onChange={(event) => {
+                setDestination(event.target.value);
+                invalidateResult();
+              }}>
+                <option value="">Chọn tone đích</option>
+                {keyOptions(source.mode, destination).map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
+              </select>
+            </div>
+            <div className={captionClass}>
+              <label htmlFor="sheet-direction">Hướng dịch nốt</label>
+              <select id="sheet-direction" className={selectClass} value={direction} onChange={(event) => {
+                setDirection(event.target.value as SheetTransposition["direction"]);
+                invalidateResult();
+              }}>
+                <option value="up">Lên cao</option>
+                <option value="down">Xuống thấp</option>
+              </select>
+            </div>
+          </div>
+          <p className="text-xs/5 text-muted-foreground">Tone đích giữ nguyên giọng trưởng hoặc thứ của bản gốc.</p>
+          <button type="button" className={`${primaryActionClass} justify-self-start`} disabled={!ready} onClick={() => {
+            const next = { from: source.tonic, to: destination, mode: source.mode, direction };
+            try {
+              setResult({ western: createOutput(filtered, "western", next), solfege: createOutput(filtered, "solfege", next) });
+              setConversionError("");
+            } catch (error) {
+              setConversionError(error instanceof Error ? error.message : "Không thể đổi tone các nốt trong phần đang chọn.");
+            }
+            setCopyStatus("");
+          }}>
+            Đổi tone <ArrowRight size={17} aria-hidden="true" />
+          </button>
+          {conversionError && <p role="alert" className="text-sm/6 text-danger">{conversionError}</p>}
+        </section>
+
+        <section className={cardClass} aria-labelledby="sheet-result">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <h2 id="sheet-result" className="font-display text-xl lg:text-2xl">Kết quả</h2>
+            <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+              <label htmlFor="sheet-notation">Tên nốt</label>
+              <select id="sheet-notation" className={`${selectClass} w-auto`} value={notation} onChange={(event) => {
+                setNotation(event.target.value as SheetNotation);
+                setCopyStatus("");
+              }}>
+                <option value="solfege">Đô–Rê–Mi</option>
+                <option value="western">C–D–E</option>
+              </select>
+            </div>
+          </div>
+          <p role="status" className="text-xs/5 text-muted-foreground">
+            {output ? "| phân ô nhịp, [ ] nhóm các nốt vang cùng lúc và — là dấu lặng. Số sau tên nốt chỉ quãng tám." : "Chọn tone gốc và tone đích, rồi bấm Đổi tone để xem các nốt."}
+          </p>
+          {output && (
+            <>
+              <textarea ref={outputRef} value={output} readOnly aria-label="Các nốt sau khi đổi tone" rows={Math.min(12, Math.max(4, Math.ceil(filtered.measures.length / 4) + 1))} className="min-h-28 w-full resize-y rounded-lg border border-border bg-background p-3 font-mono text-sm/7" />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={paperActionClass} onClick={() => void copyOutput()}><Clipboard size={16} aria-hidden="true" /> Sao chép</button>
+                <button type="button" className={paperActionClass} onClick={() => downloadText(output, fileName)}><Download size={16} aria-hidden="true" /> Tải tệp .txt</button>
+              </div>
+            </>
+          )}
+          <p className="text-xs/5 text-muted-foreground empty:hidden" role="status">{copyStatus}</p>
+        </section>
+      </div>
+    </div>
+  );
+}

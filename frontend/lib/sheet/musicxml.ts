@@ -261,8 +261,8 @@ export function parseMusicXml(xml: string): SheetScore {
   }
 
   const work = child(root, "work");
-  const title = boundedText(childText(root, "movement-title") || (work && childText(work, "work-title")) ||
-    "Bản nhạc chưa có tên", "Tên bản nhạc", MAX_TITLE_LENGTH);
+  const title = boundedText((work && childText(work, "work-title")) || childText(root, "movement-title"),
+    "Tên bản nhạc", MAX_TITLE_LENGTH);
   const partList = child(root, "part-list");
   const parts = new Map<string, PartState>();
   const budget = { measures: 0, notes: 0 };

@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareImage } from './prepare-image.mjs';
+import { recognizeTitle } from './recognize-title.mjs';
 
 const MAX_INPUT = 4 * 1024 * 1024;
 const MAX_OUTPUT = 4 * 1024 * 1024;
@@ -66,6 +67,8 @@ async function readUpload(request, signature) {
 
 async function recognize(data, extension, disconnect) {
     const directory = await mkdtemp(join(tmpdir(), 'toneshift-omr-'));
+    const cancelTitle = new AbortController();
+    let titleScan;
     try {
         const input = join(directory, `score.${extension}`);
         const isImage = extension !== 'pdf';
@@ -77,6 +80,8 @@ async function recognize(data, extension, disconnect) {
         const timeout = AbortSignal.timeout(JOB_TIMEOUT);
         const signal = AbortSignal.any([disconnect, timeout]);
         signal.throwIfAborted();
+        // Title OCR runs alongside transcription and can fail independently.
+        titleScan = recognizeTitle(input, isImage, directory, AbortSignal.any([signal, cancelTitle.signal])).catch(() => '');
         const args = [
             '-batch', '-transcribe', '-export', '-output', directory,
             '-constant', 'org.audiveris.omr.sheet.BookManager.useSeparateBookFolders=false',
@@ -133,8 +138,10 @@ async function recognize(data, extension, disconnect) {
         if (!/<score-(partwise|timewise)[\s>]/.test(output.toString('utf8'))) {
             throw new RequestError(422, noScore);
         }
-        return output;
+        return { output, title: await titleScan };
     } finally {
+        cancelTitle.abort();
+        await titleScan;
         await rm(directory, { recursive: true, force: true });
     }
 }
@@ -179,12 +186,13 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000, co
         response.once('close', () => disconnect.abort());
         try {
             const data = await readUpload(request, format.signature);
-            const output = await recognize(data, format.extension, disconnect.signal);
+            const { output, title } = await recognize(data, format.extension, disconnect.signal);
             if (response.destroyed) return;
             response.writeHead(200, {
                 'Content-Type': 'application/vnd.recordare.musicxml+xml',
                 'Content-Length': output.length,
                 'Cache-Control': 'no-store',
+                ...(title && { 'X-Sheet-Title': encodeURIComponent(title) }),
             });
             response.end(output);
         } catch (error) {

@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { paperActionClass, primaryActionClass } from "@/components/converter/workbenchStyles";
 import { WESTERN_TO_VIET } from "@/constants/musical-keys";
 import type { KeyMode } from "@/lib/key-spelling";
+import { MAX_SHEET_TITLE_LENGTH } from "@/lib/sheet/files";
 import { detectSheetKey, formatSheetEvents } from "@/lib/sheet/transpose";
 import type { SheetNotation, SheetTransposition } from "@/lib/sheet/transpose";
 import type { SheetEvent, SheetPart, SheetPitch, SheetScore } from "@/lib/sheet/types";
@@ -79,19 +80,32 @@ function createOutput(part: SheetPart, notation: SheetNotation, transposition?: 
   }).join("\n\n");
 }
 
-function downloadText(text: string, fileName: string, outputMode: OutputMode) {
+function makeDownloadName(stem: string, outputMode: OutputMode) {
+  const suffix = outputMode === "original" ? "not-goc" : "doi-tone";
+  return `${stem}-${suffix}.txt`;
+}
+
+function sanitizeFileStem(stem: string) {
+  const cleaned = stem.replace(/[<>:"/\\|?*\p{Cc}\p{Cf}]/gu, "").trim().replace(/^[. ]+|[. ]+$/g, "");
+  if (!cleaned) return "";
+  const safe = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:[. ]|$)/i.test(cleaned) ? "_" + cleaned : cleaned;
+  const bytes = new Uint8Array(240);
+  const { written } = new TextEncoder().encodeInto(safe, bytes);
+  return new TextDecoder().decode(bytes.subarray(0, written)).trimEnd();
+}
+
+function downloadText(text: string, downloadName: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
-  const suffix = outputMode === "original" ? "not-goc" : "doi-tone";
-  link.download = `${fileName.replace(/\.[^.]+$/, "") || "bannhac"}-${suffix}.txt`;
+  link.download = downloadName;
   document.body.append(link);
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function SheetWorkspace({ score, fileName }: { score: SheetScore; fileName: string }) {
+export default function SheetWorkspace({ score, fileName, titleSuggestion }: { score: SheetScore; fileName: string; titleSuggestion: string }) {
   const [partIndex, setPartIndex] = useState(() =>
     Math.max(0, score.parts.findIndex(({ measures }) => measures.some(({ events }) => events.length))),
   );
@@ -107,7 +121,9 @@ export default function SheetWorkspace({ score, fileName }: { score: SheetScore;
   const [result, setResult] = useState<Record<SheetNotation, string> | null>(null);
   const [copyStatus, setCopyStatus] = useState("");
   const [conversionError, setConversionError] = useState("");
+  const [title, setTitle] = useState(() => titleSuggestion.slice(0, MAX_SHEET_TITLE_LENGTH).replace(/\p{Cs}$/u, ""));
   const outputRef = useRef<HTMLTextAreaElement>(null);
+  const downloadDialog = useRef<HTMLDialogElement>(null);
 
   const part = useMemo(() => {
     const original = score.parts[partIndex];
@@ -146,6 +162,9 @@ export default function SheetWorkspace({ score, fileName }: { score: SheetScore;
     if (outputMode === "transpose") return result?.[notation] ?? "";
     return filtered && hasEvents ? createOutput(filtered, notation) : "";
   }, [outputMode, result, notation, filtered, hasEvents]);
+  const defaultName = makeDownloadName(fileName.replace(/\.[^.]+$/, "") || "bannhac", outputMode);
+  const safeTitle = sanitizeFileStem(title);
+  const titleName = safeTitle ? makeDownloadName(safeTitle, outputMode) : "";
 
   function changeOutputMode(mode: OutputMode) {
     setOutputMode(mode);
@@ -167,6 +186,16 @@ export default function SheetWorkspace({ score, fileName }: { score: SheetScore;
       outputRef.current?.select();
       setCopyStatus("Trình duyệt đã chọn nội dung. Nhấn Ctrl+C hoặc ⌘C để sao chép.");
     }
+  }
+
+  function openDownload() {
+    if (titleName) downloadDialog.current?.showModal();
+    else downloadText(output, defaultName);
+  }
+
+  function downloadWithName(name: string) {
+    downloadDialog.current?.close();
+    downloadText(output, name);
   }
 
   if (!part || !filtered) return <p role="alert" className="text-sm/6 text-danger">Tệp này không chứa phần nhạc để chỉnh sửa.</p>;
@@ -290,6 +319,10 @@ export default function SheetWorkspace({ score, fileName }: { score: SheetScore;
               </select>
             </div>
           </div>
+          <label className={captionClass} htmlFor="sheet-song-title">
+            Tên bài hát
+            <input id="sheet-song-title" className="min-h-11 w-full rounded-lg border border-border bg-background px-2.5 text-sm font-normal text-foreground" value={title} maxLength={MAX_SHEET_TITLE_LENGTH} placeholder="Nhập tên bài hát" onChange={(event) => setTitle(event.target.value)} />
+          </label>
           <p role="status" className="text-xs/5 text-muted-foreground">
             {output ? "| phân ô nhịp, [ ] nhóm các nốt vang cùng lúc và — là dấu lặng. Số sau tên nốt chỉ quãng tám."
               : hasEvents ? "Chọn tone gốc và tone đích, rồi bấm Đổi tone để xem các nốt."
@@ -300,7 +333,7 @@ export default function SheetWorkspace({ score, fileName }: { score: SheetScore;
               <textarea ref={outputRef} value={output} readOnly aria-label={outputMode === "original" ? "Các nốt theo tone gốc" : "Các nốt sau khi đổi tone"} rows={Math.min(12, Math.max(4, Math.ceil(filtered.measures.length / 4) + 1))} className="min-h-28 w-full resize-y rounded-lg border border-border bg-background p-3 font-mono text-sm/7" />
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={paperActionClass} onClick={() => void copyOutput()}><Clipboard size={16} aria-hidden="true" /> Sao chép</button>
-                <button type="button" className={paperActionClass} onClick={() => downloadText(output, fileName, outputMode)}><Download size={16} aria-hidden="true" /> Tải tệp .txt</button>
+                <button type="button" className={paperActionClass} onClick={openDownload}><Download size={16} aria-hidden="true" /> Tải tệp .txt</button>
               </div>
             </>
           )}
@@ -314,7 +347,7 @@ export default function SheetWorkspace({ score, fileName }: { score: SheetScore;
             <Music2 size={21} className="shrink-0 text-primary" aria-hidden="true" />
             <h2 id="sheet-review" className="font-display text-xl lg:text-2xl">Rà soát nốt gốc</h2>
           </div>
-          <p className="mt-1 text-sm/6 text-muted-foreground wrap-anywhere">{score.title || fileName}</p>
+          <p className="mt-1 text-sm/6 text-muted-foreground wrap-anywhere">{fileName}</p>
         </header>
         <div className="grid gap-2.5 sm:grid-cols-3">
           <div className={captionClass}>
@@ -370,6 +403,26 @@ export default function SheetWorkspace({ score, fileName }: { score: SheetScore;
           }}
         />
       </section>
+      <dialog ref={downloadDialog} aria-labelledby="sheet-download-title" className="fixed inset-0 m-auto max-h-[calc(100%-2rem)] w-[min(32rem,calc(100%-2rem))] overflow-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl backdrop:bg-black/40 lg:p-6">
+        <form method="dialog" className="grid gap-4">
+          <h2 id="sheet-download-title" className="font-display text-xl">Chọn tên tệp tải xuống</h2>
+          <div className="grid gap-3">
+            <button type="button" className={primaryActionClass + " justify-start text-left"} onClick={() => downloadWithName(titleName)}>
+              <span className="min-w-0">
+                <span className="block">Dùng tên bài hát</span>
+                <span className="block break-all text-xs font-normal">{titleName}</span>
+              </span>
+            </button>
+            <button type="button" className={paperActionClass + " justify-start text-left"} onClick={() => downloadWithName(defaultName)}>
+              <span className="min-w-0">
+                <span className="block">Dùng tên mặc định</span>
+                <span className="block break-all text-xs font-normal">{defaultName}</span>
+              </span>
+            </button>
+          </div>
+          <button type="submit" className={paperActionClass + " justify-self-end"}>Hủy</button>
+        </form>
+      </dialog>
     </div>
   );
 }

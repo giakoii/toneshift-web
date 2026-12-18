@@ -22,6 +22,7 @@ RUN --mount=type=bind,from=assets,source=/audiveris.deb,target=/tmp/audiveris.de
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         /tmp/audiveris.deb fontconfig fonts-dejavu-core hicolor-icon-theme libgomp1 shared-mime-info \
+        poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-vie \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --no-create-home --shell /usr/sbin/nologin omr
 
@@ -30,7 +31,7 @@ COPY --from=assets /eng.traineddata /opt/tessdata/eng.traineddata
 
 WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
-COPY prepare-image.mjs server.mjs ./
+COPY prepare-image.mjs recognize-title.mjs server.mjs ./
 
 ENV AUDIVERIS_BIN=/opt/audiveris/bin/Audiveris \
     TESSDATA_PREFIX=/opt/tessdata \

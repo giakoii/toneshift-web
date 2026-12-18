@@ -3,7 +3,7 @@
 import { CircleAlert, FileMusic, FileUp, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { paperActionClass, primaryActionClass } from "@/components/converter/workbenchStyles";
-import { matchesScanContent, MAX_SCAN_BYTES, MAX_SHEET_FILE_BYTES, scanContentType } from "@/lib/sheet/files";
+import { matchesScanContent, MAX_SCAN_BYTES, MAX_SHEET_FILE_BYTES, readScanTitle, SCAN_TITLE_HEADER, scanContentType } from "@/lib/sheet/files";
 import type { SheetScore } from "@/lib/sheet/types";
 import type { ParserReply } from "./sheetReader.worker";
 import SheetWorkspace from "./SheetWorkspace";
@@ -93,7 +93,7 @@ export default function SheetImporter() {
   const [failure, setFailure] = useState<ImportFailure | null>(null);
   const [status, setStatus] = useState("");
   const [attempt, setAttempt] = useState<Scan | null>(null);
-  const [imported, setImported] = useState<{ score: SheetScore; name: string; revision: number; scan?: Scan } | null>(null);
+  const [imported, setImported] = useState<{ score: SheetScore; name: string; revision: number; scan?: Scan; titleSuggestion: string } | null>(null);
 
   useEffect(() => {
     return () => active.current?.abort();
@@ -125,6 +125,7 @@ export default function SheetImporter() {
 
     try {
       let bytes: ArrayBuffer;
+      let titleSuggestion = "";
       if (contentType) {
         if (!scan) {
           const header = await file.slice(0, 8).arrayBuffer();
@@ -146,6 +147,7 @@ export default function SheetImporter() {
           throw new Error("Không kết nối được với dịch vụ nhận dạng. Hãy thử lại hoặc tải tệp MusicXML.");
         }
         if (!response.ok) throw new Error(await getRecognitionError(response));
+        titleSuggestion = readScanTitle(response.headers.get(SCAN_TITLE_HEADER));
         bytes = await response.arrayBuffer();
         if (active.current === controller) setJob({ name: file.name, stage: "reading" });
       } else {
@@ -155,7 +157,8 @@ export default function SheetImporter() {
 
       const score = await readSheetInWorker(bytes, controller.signal);
       if (active.current !== controller) return;
-      setImported((previous) => ({ score, name: file.name, revision: (previous?.revision ?? 0) + 1, scan }));
+      if (!contentType) titleSuggestion = score.title;
+      setImported((previous) => ({ score, name: file.name, revision: (previous?.revision ?? 0) + 1, scan, titleSuggestion }));
       setAttempt(null);
       setStatus(`Đã nhập ${file.name}.`);
     } catch (error) {
@@ -252,7 +255,7 @@ export default function SheetImporter() {
       {imported && (
         <div className="grid gap-3" key={imported.revision}>
           {imported.scan && <ScanPreview scan={imported.scan} label="Xem bản scan của bản nhạc đã nhập" />}
-          <SheetWorkspace score={imported.score} fileName={imported.name} />
+          <SheetWorkspace score={imported.score} fileName={imported.name} titleSuggestion={imported.titleSuggestion} />
         </div>
       )}
     </div>

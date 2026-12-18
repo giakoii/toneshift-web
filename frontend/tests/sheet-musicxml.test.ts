@@ -97,6 +97,14 @@ test("keeps event IDs compact and bounds source text before exposing it", () => 
   }
 });
 
+test("reads the work title or movement title and leaves missing titles empty", () => {
+  const title = "<work><work-title>Duet &amp; Reprise</work-title></work>";
+  const movement = "<movement-title>Thuyền Hoa</movement-title>";
+  assert.equal(parseMusicXml(score.replace(title, title + movement)).title, "Duet & Reprise");
+  assert.equal(parseMusicXml(score.replace(title, movement)).title, "Thuyền Hoa");
+  assert.equal(parseMusicXml(score.replace(title, "")).title, "");
+});
+
 test("organizes timewise MusicXML into independent part timelines", () => {
   const result = parseMusicXml(`<score-timewise xmlns="http://www.musicxml.org/ns/musicxml">
     <part-list><score-part id="A"><part-name>Flute</part-name></score-part><score-part id="B"><part-name>Oboe</part-name></score-part></part-list>

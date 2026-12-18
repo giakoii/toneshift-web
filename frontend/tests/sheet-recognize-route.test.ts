@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import test from "node:test";
 import { POST } from "@/app/api/sheet/recognize/route";
-import { MAX_SCAN_BYTES } from "@/lib/sheet/files";
+import { MAX_SCAN_BYTES, readScanTitle, SCAN_TITLE_HEADER } from "@/lib/sheet/files";
 
 const pdf = new TextEncoder().encode("%PDF-1.7 fixture");
 const request = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/sheet/recognize", {
@@ -18,6 +18,7 @@ test("forwards safe binary uploads with server credentials and returns bounded M
   const expectedResult = "<score-partwise/>";
   let workerStatus = 200;
   let workerType = "application/vnd.recordare.musicxml+xml; charset=utf-8";
+  let workerTitle = encodeURIComponent("Thuyền Hoa");
   let workerBytes: string | Buffer = expectedResult;
   const received: { url: string | undefined; token: string | undefined; data: Buffer }[] = [];
 
@@ -25,7 +26,10 @@ test("forwards safe binary uploads with server credentials and returns bounded M
     const chunks = [];
     for await (const chunk of incoming) chunks.push(Buffer.from(chunk));
     received.push({ url: incoming.url, token: incoming.headers.authorization, data: Buffer.concat(chunks) });
-    outgoing.writeHead(workerStatus, { "Content-Type": workerType }).end(workerBytes);
+    outgoing.writeHead(workerStatus, {
+      "Content-Type": workerType,
+      ...(workerTitle && { [SCAN_TITLE_HEADER]: workerTitle }),
+    }).end(workerBytes);
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -51,10 +55,19 @@ test("forwards safe binary uploads with server credentials and returns bounded M
     assert.equal(result.status, 200);
     assert.equal(result.headers.get("Content-Type"), "application/vnd.recordare.musicxml+xml");
     assert.equal(result.headers.get("Cache-Control"), "no-store");
+    assert.equal(readScanTitle(result.headers.get(SCAN_TITLE_HEADER)), "Thuyền Hoa");
     assert.equal(await result.text(), expectedResult);
     assert.deepEqual(received[0], {
       url: "/recognize", token: "Bearer fixture-token", data: Buffer.from(pdf),
     });
+
+    for (const invalidTitle of ["", "%ZZ", "bad%0Aheader", encodeURIComponent("á".repeat(121))]) {
+      workerTitle = invalidTitle;
+      const withoutTitle = await POST(request(pdf));
+      assert.equal(withoutTitle.status, 200);
+      assert.equal(withoutTitle.headers.get(SCAN_TITLE_HEADER), null);
+      assert.equal(await withoutTitle.text(), expectedResult);
+    }
 
     workerStatus = 422;
     workerType = "text/plain";

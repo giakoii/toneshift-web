@@ -157,7 +157,7 @@ export default function SheetImporter() {
       if (active.current !== controller) return;
       setImported((previous) => ({ score, name: file.name, revision: (previous?.revision ?? 0) + 1, scan }));
       setAttempt(null);
-      setStatus(`Đã nhập ${file.name}. Chọn phần nhạc và rà soát các nốt trước khi đổi tone.`);
+      setStatus(`Đã nhập ${file.name}.`);
     } catch (error) {
       if (active.current !== controller) return;
       setFailure({ message: error instanceof Error ? error.message : "Không đọc được tệp. Chọn tệp khác và thử lại.", retryScan: Boolean(scan) });

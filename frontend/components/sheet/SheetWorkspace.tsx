@@ -16,6 +16,7 @@ const minorKeys = ["C", "C#", "D", "D#", "Eb", "E", "F", "F#", "G", "G#", "Ab", 
 const allKeys = ["C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B", "Cb"];
 
 type Source = { tonic: string; mode: KeyMode | null };
+type OutputMode = "original" | "transpose";
 
 function specificKeyLabel(tonic: string, mode: KeyMode | null) {
   const letter = tonic[0];
@@ -31,7 +32,7 @@ function keyOptions(mode: KeyMode | null, selection: string) {
   return values.map((value) => ({ value, label: specificKeyLabel(value, mode) }));
 }
 
-function createOutput(part: SheetPart, notation: SheetNotation, transposition: SheetTransposition) {
+function createOutput(part: SheetPart, notation: SheetNotation, transposition?: SheetTransposition) {
   const lanes = new Map<string, { label: string; bars: Map<number, SheetEvent[]> }>();
   for (const [index, measure] of part.measures.entries()) {
     for (const event of measure.events) {
@@ -78,11 +79,12 @@ function createOutput(part: SheetPart, notation: SheetNotation, transposition: S
   }).join("\n\n");
 }
 
-function downloadText(text: string, fileName: string) {
+function downloadText(text: string, fileName: string, outputMode: OutputMode) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${fileName.replace(/\.[^.]+$/, "") || "bannhac"}-doi-tone.txt`;
+  const suffix = outputMode === "original" ? "not-goc" : "doi-tone";
+  link.download = `${fileName.replace(/\.[^.]+$/, "") || "bannhac"}-${suffix}.txt`;
   document.body.append(link);
   link.click();
   link.remove();
@@ -90,11 +92,14 @@ function downloadText(text: string, fileName: string) {
 }
 
 export default function SheetWorkspace({ score, fileName }: { score: SheetScore; fileName: string }) {
-  const [partIndex, setPartIndex] = useState(0);
+  const [partIndex, setPartIndex] = useState(() =>
+    Math.max(0, score.parts.findIndex(({ measures }) => measures.some(({ events }) => events.length))),
+  );
   const [staff, setStaff] = useState("");
   const [voice, setVoice] = useState("");
   const [measureIndex, setMeasureIndex] = useState(0);
   const [edits, setEdits] = useState<Map<number, Map<string, SheetPitch[]>>>(() => new Map());
+  const [outputMode, setOutputMode] = useState<OutputMode>("original");
   const [manual, setManual] = useState<Source | null>(null);
   const [destination, setDestination] = useState("");
   const [direction, setDirection] = useState<SheetTransposition["direction"]>("up");
@@ -131,10 +136,22 @@ export default function SheetWorkspace({ score, fileName }: { score: SheetScore;
     })),
   } : part, [part, staff, voice]);
 
-  const detected = useMemo(() => part ? detectSheetKey(part, { staff: staff || undefined, voice: voice || undefined }) : null, [part, staff, voice]);
+  const detected = useMemo(() => outputMode === "transpose" && part
+    ? detectSheetKey(part, { staff: staff || undefined, voice: voice || undefined })
+    : null, [outputMode, part, staff, voice]);
   const source = manual ?? { tonic: detected?.tonic ?? "", mode: detected?.mode ?? null };
-  const ready = Boolean(source.tonic && destination && filtered?.measures.some(({ events }) => events.length));
-  const output = result?.[notation] ?? "";
+  const hasEvents = filtered?.measures.some(({ events }) => events.length);
+  const ready = Boolean(source.tonic && destination && hasEvents);
+  const output = useMemo(() => {
+    if (outputMode === "transpose") return result?.[notation] ?? "";
+    return filtered && hasEvents ? createOutput(filtered, notation) : "";
+  }, [outputMode, result, notation, filtered, hasEvents]);
+
+  function changeOutputMode(mode: OutputMode) {
+    setOutputMode(mode);
+    setCopyStatus("");
+    setConversionError("");
+  }
 
   function invalidateResult() {
     setResult(null);
@@ -156,6 +173,141 @@ export default function SheetWorkspace({ score, fileName }: { score: SheetScore;
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-6">
+      <div className="grid min-w-0 gap-4 lg:gap-6">
+        <section className={cardClass} aria-labelledby="sheet-keys">
+          <div className="flex items-center gap-2.5 border-b border-border pb-3">
+            <SlidersHorizontal size={21} className="shrink-0 text-primary" aria-hidden="true" />
+            <h2 id="sheet-keys" className="font-display text-xl lg:text-2xl">Cách xuất nốt</h2>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5" role="group" aria-labelledby="sheet-keys">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm leading-snug has-checked:border-primary has-checked:bg-accent">
+              <input type="radio" name="sheet-output-mode" checked={outputMode === "original"} className="size-4 shrink-0 accent-primary" onChange={() => changeOutputMode("original")} />
+              Giữ nguyên tone gốc
+            </label>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm leading-snug has-checked:border-primary has-checked:bg-accent">
+              <input type="radio" name="sheet-output-mode" checked={outputMode === "transpose"} className="size-4 shrink-0 accent-primary" onChange={() => changeOutputMode("transpose")} />
+              Đổi tone
+            </label>
+          </div>
+          {outputMode === "transpose" && (
+            <div className="grid gap-3 border-t border-border pt-3 lg:gap-4">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className={captionClass}>
+                  <label htmlFor="sheet-from">Tone gốc</label>
+                  <select id="sheet-from" className={selectClass} value={source.tonic} onChange={(event) => {
+                    setManual({ ...source, tonic: event.target.value });
+                    invalidateResult();
+                  }}>
+                    <option value="">Chọn tone gốc</option>
+                    {keyOptions(source.mode, source.tonic).map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
+                  </select>
+                </div>
+                <div className={captionClass}>
+                  <label htmlFor="sheet-mode">Giọng gốc</label>
+                  <select id="sheet-mode" className={selectClass} value={source.mode ?? ""} onChange={(event) => {
+                    const mode = event.target.value as KeyMode | "";
+                    setManual({ ...source, mode: mode || null });
+                    invalidateResult();
+                  }}>
+                    <option value="">Chưa rõ</option>
+                    <option value="major">Trưởng</option>
+                    <option value="minor">Thứ</option>
+                  </select>
+                </div>
+              </div>
+              {manual ? (
+                <button type="button" className={`${paperActionClass} justify-self-start`} onClick={() => { setManual(null); invalidateResult(); }}>Tự nhận diện lại tone gốc</button>
+              ) : (
+                <div className="grid gap-2">
+                  <p role="status" className="text-xs/5 text-muted-foreground">
+                    {detected?.source === "signature" && source.tonic ? `Tone khai báo trong tệp: ${specificKeyLabel(source.tonic, source.mode)}.`
+                      : detected?.source === "detected" && source.tonic ? `Tone nhận diện từ nốt: ${specificKeyLabel(source.tonic, source.mode)}.`
+                        : detected?.suggestions.length ? "Chưa đủ chắc chắn để chọn tone gốc. Kiểm tra và chọn một gợi ý."
+                          : "Chưa xác định được tone gốc. Hãy chọn tone bạn biết."}
+                  </p>
+                  {(!source.tonic || !source.mode) && Boolean(detected?.suggestions.length) && (
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Gợi ý tone gốc">
+                      {detected?.suggestions.slice(0, 2).map(({ tonic, mode }) => (
+                        <button type="button" key={`${tonic}-${mode}`} className={paperActionClass} onClick={() => { setManual({ tonic, mode }); invalidateResult(); }}>
+                          {specificKeyLabel(tonic, mode)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2.5 border-t border-border pt-3">
+                <div className={captionClass}>
+                  <label htmlFor="sheet-to">Tone đích</label>
+                  <select id="sheet-to" className={selectClass} value={destination} onChange={(event) => {
+                    setDestination(event.target.value);
+                    invalidateResult();
+                  }}>
+                    <option value="">Chọn tone đích</option>
+                    {keyOptions(source.mode, destination).map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
+                  </select>
+                </div>
+                <div className={captionClass}>
+                  <label htmlFor="sheet-direction">Hướng dịch nốt</label>
+                  <select id="sheet-direction" className={selectClass} value={direction} onChange={(event) => {
+                    setDirection(event.target.value as SheetTransposition["direction"]);
+                    invalidateResult();
+                  }}>
+                    <option value="up">Lên cao</option>
+                    <option value="down">Xuống thấp</option>
+                  </select>
+                </div>
+              </div>
+              <p className="text-xs/5 text-muted-foreground">Tone đích giữ nguyên giọng trưởng hoặc thứ của bản gốc.</p>
+              <button type="button" className={`${primaryActionClass} justify-self-start`} disabled={!ready} onClick={() => {
+                const next = { from: source.tonic, to: destination, mode: source.mode, direction };
+                try {
+                  setResult({ western: createOutput(filtered, "western", next), solfege: createOutput(filtered, "solfege", next) });
+                  setConversionError("");
+                } catch (error) {
+                  setConversionError(error instanceof Error ? error.message : "Không thể đổi tone các nốt trong phần đang chọn.");
+                }
+                setCopyStatus("");
+              }}>
+                Đổi tone <ArrowRight size={17} aria-hidden="true" />
+              </button>
+              {conversionError && <p role="alert" className="text-sm/6 text-danger">{conversionError}</p>}
+            </div>
+          )}
+        </section>
+
+        <section className={cardClass} aria-labelledby="sheet-result">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <h2 id="sheet-result" className="font-display text-xl lg:text-2xl">Kết quả</h2>
+            <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+              <label htmlFor="sheet-notation">Tên nốt</label>
+              <select id="sheet-notation" className={`${selectClass} w-auto`} value={notation} onChange={(event) => {
+                setNotation(event.target.value as SheetNotation);
+                setCopyStatus("");
+              }}>
+                <option value="solfege">Đô–Rê–Mi</option>
+                <option value="western">C–D–E</option>
+              </select>
+            </div>
+          </div>
+          <p role="status" className="text-xs/5 text-muted-foreground">
+            {output ? "| phân ô nhịp, [ ] nhóm các nốt vang cùng lúc và — là dấu lặng. Số sau tên nốt chỉ quãng tám."
+              : hasEvents ? "Chọn tone gốc và tone đích, rồi bấm Đổi tone để xem các nốt."
+                : "Phần đang chọn chưa có nốt hoặc dấu lặng."}
+          </p>
+          {output && (
+            <>
+              <textarea ref={outputRef} value={output} readOnly aria-label={outputMode === "original" ? "Các nốt theo tone gốc" : "Các nốt sau khi đổi tone"} rows={Math.min(12, Math.max(4, Math.ceil(filtered.measures.length / 4) + 1))} className="min-h-28 w-full resize-y rounded-lg border border-border bg-background p-3 font-mono text-sm/7" />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={paperActionClass} onClick={() => void copyOutput()}><Clipboard size={16} aria-hidden="true" /> Sao chép</button>
+                <button type="button" className={paperActionClass} onClick={() => downloadText(output, fileName, outputMode)}><Download size={16} aria-hidden="true" /> Tải tệp .txt</button>
+              </div>
+            </>
+          )}
+          <p className="text-xs/5 text-muted-foreground empty:hidden" role="status">{copyStatus}</p>
+        </section>
+      </div>
+
       <section className={cardClass} aria-labelledby="sheet-review">
         <header className="min-w-0 border-b border-border pb-3">
           <div className="flex items-center gap-2.5">
@@ -218,125 +370,6 @@ export default function SheetWorkspace({ score, fileName }: { score: SheetScore;
           }}
         />
       </section>
-
-      <div className="grid min-w-0 gap-4 lg:gap-6">
-        <section className={cardClass} aria-labelledby="sheet-keys">
-          <div className="flex items-center gap-2.5 border-b border-border pb-3">
-            <SlidersHorizontal size={21} className="shrink-0 text-primary" aria-hidden="true" />
-            <h2 id="sheet-keys" className="font-display text-xl lg:text-2xl">Chọn tone</h2>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className={captionClass}>
-              <label htmlFor="sheet-from">Tone gốc</label>
-              <select id="sheet-from" className={selectClass} value={source.tonic} onChange={(event) => {
-                setManual({ ...source, tonic: event.target.value });
-                invalidateResult();
-              }}>
-                <option value="">Chọn tone gốc</option>
-                {keyOptions(source.mode, source.tonic).map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
-              </select>
-            </div>
-            <div className={captionClass}>
-              <label htmlFor="sheet-mode">Giọng gốc</label>
-              <select id="sheet-mode" className={selectClass} value={source.mode ?? ""} onChange={(event) => {
-                const mode = event.target.value as KeyMode | "";
-                setManual({ ...source, mode: mode || null });
-                invalidateResult();
-              }}>
-                <option value="">Chưa rõ</option>
-                <option value="major">Trưởng</option>
-                <option value="minor">Thứ</option>
-              </select>
-            </div>
-          </div>
-          {manual ? (
-            <button type="button" className={`${paperActionClass} justify-self-start`} onClick={() => { setManual(null); invalidateResult(); }}>Tự nhận diện lại tone gốc</button>
-          ) : (
-            <div className="grid gap-2">
-              <p role="status" className="text-xs/5 text-muted-foreground">
-                {detected?.source === "signature" && source.tonic ? `Tone khai báo trong tệp: ${specificKeyLabel(source.tonic, source.mode)}.`
-                  : detected?.source === "detected" && source.tonic ? `Tone nhận diện từ nốt: ${specificKeyLabel(source.tonic, source.mode)}.`
-                    : detected?.suggestions.length ? "Chưa đủ chắc chắn để chọn tone gốc. Kiểm tra và chọn một gợi ý."
-                      : "Chưa xác định được tone gốc. Hãy chọn tone bạn biết."}
-              </p>
-              {(!source.tonic || !source.mode) && Boolean(detected?.suggestions.length) && (
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Gợi ý tone gốc">
-                  {detected?.suggestions.slice(0, 2).map(({ tonic, mode }) => (
-                    <button type="button" key={`${tonic}-${mode}`} className={paperActionClass} onClick={() => { setManual({ tonic, mode }); invalidateResult(); }}>
-                      {specificKeyLabel(tonic, mode)}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-2.5 border-t border-border pt-3">
-            <div className={captionClass}>
-              <label htmlFor="sheet-to">Tone đích</label>
-              <select id="sheet-to" className={selectClass} value={destination} onChange={(event) => {
-                setDestination(event.target.value);
-                invalidateResult();
-              }}>
-                <option value="">Chọn tone đích</option>
-                {keyOptions(source.mode, destination).map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
-              </select>
-            </div>
-            <div className={captionClass}>
-              <label htmlFor="sheet-direction">Hướng dịch nốt</label>
-              <select id="sheet-direction" className={selectClass} value={direction} onChange={(event) => {
-                setDirection(event.target.value as SheetTransposition["direction"]);
-                invalidateResult();
-              }}>
-                <option value="up">Lên cao</option>
-                <option value="down">Xuống thấp</option>
-              </select>
-            </div>
-          </div>
-          <p className="text-xs/5 text-muted-foreground">Tone đích giữ nguyên giọng trưởng hoặc thứ của bản gốc.</p>
-          <button type="button" className={`${primaryActionClass} justify-self-start`} disabled={!ready} onClick={() => {
-            const next = { from: source.tonic, to: destination, mode: source.mode, direction };
-            try {
-              setResult({ western: createOutput(filtered, "western", next), solfege: createOutput(filtered, "solfege", next) });
-              setConversionError("");
-            } catch (error) {
-              setConversionError(error instanceof Error ? error.message : "Không thể đổi tone các nốt trong phần đang chọn.");
-            }
-            setCopyStatus("");
-          }}>
-            Đổi tone <ArrowRight size={17} aria-hidden="true" />
-          </button>
-          {conversionError && <p role="alert" className="text-sm/6 text-danger">{conversionError}</p>}
-        </section>
-
-        <section className={cardClass} aria-labelledby="sheet-result">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-            <h2 id="sheet-result" className="font-display text-xl lg:text-2xl">Kết quả</h2>
-            <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-              <label htmlFor="sheet-notation">Tên nốt</label>
-              <select id="sheet-notation" className={`${selectClass} w-auto`} value={notation} onChange={(event) => {
-                setNotation(event.target.value as SheetNotation);
-                setCopyStatus("");
-              }}>
-                <option value="solfege">Đô–Rê–Mi</option>
-                <option value="western">C–D–E</option>
-              </select>
-            </div>
-          </div>
-          <p role="status" className="text-xs/5 text-muted-foreground">
-            {output ? "| phân ô nhịp, [ ] nhóm các nốt vang cùng lúc và — là dấu lặng. Số sau tên nốt chỉ quãng tám." : "Chọn tone gốc và tone đích, rồi bấm Đổi tone để xem các nốt."}
-          </p>
-          {output && (
-            <>
-              <textarea ref={outputRef} value={output} readOnly aria-label="Các nốt sau khi đổi tone" rows={Math.min(12, Math.max(4, Math.ceil(filtered.measures.length / 4) + 1))} className="min-h-28 w-full resize-y rounded-lg border border-border bg-background p-3 font-mono text-sm/7" />
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={paperActionClass} onClick={() => void copyOutput()}><Clipboard size={16} aria-hidden="true" /> Sao chép</button>
-                <button type="button" className={paperActionClass} onClick={() => downloadText(output, fileName)}><Download size={16} aria-hidden="true" /> Tải tệp .txt</button>
-              </div>
-            </>
-          )}
-          <p className="text-xs/5 text-muted-foreground empty:hidden" role="status">{copyStatus}</p>
-        </section>
-      </div>
     </div>
   );
 }

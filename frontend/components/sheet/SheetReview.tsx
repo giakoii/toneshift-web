@@ -78,7 +78,8 @@ export default function SheetReview({ measures, measureIndex, playbackControls, 
   }
 
   function addPitch(event: SheetEvent) {
-    const pitch: SheetPitch = selectedPitch ?? { step: "C", alter: 0, octave: 4 };
+    const { step, alter, octave } = selectedPitch ?? { step: "C", alter: 0, octave: 4 };
+    const pitch: SheetPitch = { step, alter, octave };
     onEdit(event.id, [...event.pitches, pitch]);
     setSelection({ eventId: event.id, pitchIndex: event.pitches.length });
   }

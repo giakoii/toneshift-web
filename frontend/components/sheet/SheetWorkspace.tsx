@@ -9,7 +9,7 @@ import { detectSheetKey, formatSheetEvents, formatSheetPitch, transposeSheetPitc
 import type { SheetNotation, SheetTransposition } from "@/lib/sheet/transpose";
 import type { SheetEvent, SheetPart, SheetPitch, SheetScore } from "@/lib/sheet/types";
 import SheetReview from "./SheetReview";
-import { useSheetPlayback, type SheetPlaybackMode } from "./useSheetPlayback";
+import { useSheetPlayback, type SheetPlaybackMode, type SheetPlaybackScope } from "./useSheetPlayback";
 
 const cardClass = "grid min-w-0 content-start gap-3 rounded-xl border border-border bg-card p-4 lg:gap-4 lg:p-6";
 const captionClass = "grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground";
@@ -126,6 +126,7 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
   const [conversionError, setConversionError] = useState("");
   const [title, setTitle] = useState(() => titleSuggestion.slice(0, MAX_SHEET_TITLE_LENGTH).replace(/\p{Cs}$/u, ""));
   const [tempo, setTempo] = useState(DEFAULT_PLAYBACK_BPM);
+  const [playbackScope, setPlaybackScope] = useState<SheetPlaybackScope>("measure");
   const outputRef = useRef<HTMLTextAreaElement>(null);
   const downloadDialog = useRef<HTMLDialogElement>(null);
   const playback = useSheetPlayback();
@@ -163,7 +164,9 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
   const source = manual ?? { tonic: detected?.tonic ?? "", mode: detected?.mode ?? null };
   const hasEvents = filtered?.measures.some(({ events }) => events.length);
   const currentMeasure = filtered?.measures[measureIndex];
-  const canListen = Boolean(currentMeasure?.events.some(({ pitches }) => pitches.length));
+  const canListen = playbackScope === "score"
+    ? Boolean(filtered?.measures.some(({ events }) => events.some(({ pitches }) => pitches.length)))
+    : Boolean(currentMeasure?.events.some(({ pitches }) => pitches.length));
   const playingTransposition = playback.mode === "transpose" ? result?.transposition : undefined;
   const soundingPitches = playback.activeEventIds.size
     ? [...new Set(currentMeasure?.events
@@ -196,12 +199,20 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
   }
 
   function listen(mode: SheetPlaybackMode) {
-    if (!currentMeasure || !canListen || (mode === "transpose" && !result)) return;
+    if (!filtered || !canListen || (mode === "transpose" && !result)) return;
     if (playback.mode === mode) {
       playback.stop();
       return;
     }
-    void playback.play(mode, currentMeasure.events, tempo, mode === "transpose" ? result?.transposition : undefined);
+    void playback.play({
+      mode,
+      scope: playbackScope,
+      measures: filtered.measures,
+      measureIndex,
+      bpm: tempo,
+      transposition: mode === "transpose" ? result?.transposition : undefined,
+      onMeasureChange: setMeasureIndex,
+    });
   }
 
   async function copyOutput() {
@@ -422,7 +433,17 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
           measureIndex={measureIndex}
           activeEventIds={playback.activeEventIds}
           playbackControls={(
-            <div role="group" aria-label="Nghe thử ô nhịp" className="grid gap-2 rounded-lg border border-border bg-background p-3">
+            <div role="group" aria-label="Nghe thử bản nhạc" className="grid gap-2 rounded-lg border border-border bg-background p-3">
+              <div className={captionClass}>
+                <label htmlFor="sheet-playback-scope">Phạm vi phát</label>
+                <select id="sheet-playback-scope" className={selectClass} value={playbackScope} onChange={(event) => {
+                  playback.stop();
+                  setPlaybackScope(event.currentTarget.value as SheetPlaybackScope);
+                }}>
+                  <option value="measure">Ô đang chọn</option>
+                  <option value="score">Cả bài</option>
+                </select>
+              </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={paperActionClass} disabled={!canListen} aria-pressed={playback.mode === "original"} onClick={() => listen("original")}>
                   <Play size={16} aria-hidden="true" /> Nghe nốt gốc

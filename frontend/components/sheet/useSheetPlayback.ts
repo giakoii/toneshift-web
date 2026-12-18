@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { startMeasurePlayback } from "@/lib/sheet/playback";
+import { startMeasurePlayback, startScorePlayback } from "@/lib/sheet/playback";
 import type { SheetTransposition } from "@/lib/sheet/transpose";
-import type { SheetEvent } from "@/lib/sheet/types";
+import type { SheetMeasure } from "@/lib/sheet/types";
 
 export type SheetPlaybackMode = "original" | "transpose";
+export type SheetPlaybackScope = "measure" | "score";
+
+type PlaybackOptions = {
+  mode: SheetPlaybackMode;
+  scope: SheetPlaybackScope;
+  measures: readonly SheetMeasure[];
+  measureIndex: number;
+  bpm: number;
+  transposition?: SheetTransposition;
+  onMeasureChange: (index: number) => void;
+};
 
 const noActiveEvents: ReadonlySet<string> = new Set();
 
@@ -38,20 +49,43 @@ export function useSheetPlayback() {
     if (audio && audio.state !== "closed") void audio.close().catch(() => {});
   }, [clearSession]);
 
-  async function play(nextMode: SheetPlaybackMode, events: readonly SheetEvent[], bpm: number, transposition?: SheetTransposition) {
+  async function play({ mode: nextMode, scope, measures, measureIndex, bpm, transposition, onMeasureChange }: PlaybackOptions) {
     stop();
     const currentGeneration = generation.current;
     setMode(nextMode);
+    const initialMeasure = scope === "score" ? 0 : measureIndex;
+    if (initialMeasure !== measureIndex) onMeasureChange(initialMeasure);
+
+    function showError(cause: unknown) {
+      if (currentGeneration !== generation.current) return;
+      stop();
+      setError(cause instanceof RangeError
+        ? cause.message
+        : "Không thể phát âm thanh. Hãy kiểm tra âm thanh của trình duyệt rồi thử lại.");
+    }
+
     try {
       const audio = context.current ??= new AudioContext();
       await audio.resume();
       if (currentGeneration !== generation.current) return;
 
-      const playback = startMeasurePlayback(audio, events, bpm, transposition);
+      const scorePlayback = scope === "score" ? startScorePlayback(audio, measures, bpm, transposition) : null;
+      const playback = scorePlayback ?? startMeasurePlayback(audio, measures[measureIndex].events, bpm, transposition);
       session.current = playback;
       let highlighted = noActiveEvents;
+      let shownMeasure = initialMeasure;
 
       function updateHighlight() {
+        const failure = scorePlayback?.getError();
+        if (failure) {
+          showError(failure);
+          return;
+        }
+        const actualMeasure = scorePlayback?.getMeasureIndex() ?? measureIndex;
+        if (actualMeasure !== shownMeasure) {
+          shownMeasure = actualMeasure;
+          onMeasureChange(actualMeasure);
+        }
         if (playback.isFinished()) {
           stop();
           return;
@@ -66,11 +100,7 @@ export function useSheetPlayback() {
 
       updateHighlight();
     } catch (cause) {
-      if (currentGeneration !== generation.current) return;
-      stop();
-      setError(cause instanceof RangeError
-        ? cause.message
-        : "Không thể phát âm thanh. Hãy kiểm tra âm thanh của trình duyệt rồi thử lại.");
+      showError(cause);
     }
   }
 

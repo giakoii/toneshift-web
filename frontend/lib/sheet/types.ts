@@ -4,6 +4,7 @@ export interface SheetPitch {
   step: SheetStep;
   alter: number;
   octave: number;
+  tie?: "start" | "stop" | "continue";
 }
 
 export interface SheetKey {
@@ -23,6 +24,8 @@ export interface SheetEvent {
 export interface SheetMeasure {
   number: string;
   key?: SheetKey;
+  /** Length in quarter-note units, including silence after the last event. */
+  playbackBeats?: number;
   events: SheetEvent[];
 }
 

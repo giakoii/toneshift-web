@@ -109,7 +109,7 @@ test("organizes timewise MusicXML into independent part timelines", () => {
   const result = parseMusicXml(`<score-timewise xmlns="http://www.musicxml.org/ns/musicxml">
     <part-list><score-part id="A"><part-name>Flute</part-name></score-part><score-part id="B"><part-name>Oboe</part-name></score-part></part-list>
     <measure number="3">
-      <part id="B"><attributes><divisions>2</divisions></attributes><note><rest/><duration>2</duration></note></part>
+      <part id="B"><attributes><divisions>2</divisions><time><beats>1</beats><beat-type>4</beat-type></time></attributes><note><rest/><duration>2</duration></note></part>
       <part id="A"><attributes><divisions>4</divisions></attributes><note><rest/><duration>2</duration></note></part>
     </measure>
     <measure number="4"><part id="A"><note><rest/><duration>3</duration></note></part></measure>
@@ -119,6 +119,82 @@ test("organizes timewise MusicXML into independent part timelines", () => {
     ["Flute", [["3", [0.5]], ["4", [0.75]]]],
     ["Oboe", [["3", [1]], ["4", []]]],
   ]);
+  assert.deepEqual(result.parts.map((part) => part.measures.map(({ playbackBeats }) => playbackBeats)), [
+    [0.5, 0.75],
+    [1, 1],
+  ]);
+});
+
+test("keeps pickups short and uses inherited meter for implied and completely empty rests", () => {
+  const note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration></note>";
+  const rest = "<note><rest/><duration>2</duration></note>";
+  const { parts: [{ measures }] } = parseMusicXml(`<score-partwise><part id="P1">
+    <measure number="1"><attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${note}</measure>
+    <measure number="2">${note}${rest}</measure>
+    <measure number="3"/>
+    <measure number="4"><attributes><time><beats>3+2</beats><beat-type>8</beat-type></time></attributes>${note}</measure>
+    <measure number="5" implicit="yes">${note}</measure>
+    <measure number="6"/>
+    <measure number="7"><attributes><time><senza-misura/></time></attributes>${note}</measure>
+    <measure number="8"/>
+  </part></score-partwise>`);
+
+  assert.deepEqual(measures.map(({ playbackBeats }) => playbackBeats), [1, 4, 4, 2.5, 1, 2.5, 1, undefined]);
+  assert.deepEqual(measures[1].events.map(({ onset, duration, pitches }) => [onset, duration, pitches.length]), [
+    [0, 1, 1],
+    [1, 1, 0],
+  ]);
+  assert.deepEqual(measures[2].events, []);
+});
+
+test("respects an explicitly regular first measure with trailing silence", () => {
+  const { parts: [{ measures }] } = parseMusicXml(`<score-partwise><part id="P1">
+    <measure number="1" implicit="no">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+    </measure>
+  </part></score-partwise>`);
+  assert.equal(measures[0].playbackBeats, 4);
+});
+
+test("retains the furthest forward or rest without assuming a meter", () => {
+  const { parts: [{ measures }] } = parseMusicXml(`<score-partwise><part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration></note>
+      <forward><duration>6</duration></forward>
+      <backup><duration>8</duration></backup>
+      <note><rest/><duration>2</duration><voice>2</voice></note>
+    </measure>
+    <measure number="2"><note><rest/><duration>3</duration></note></measure>
+    <measure number="3"><forward><duration>5</duration></forward></measure>
+  </part></score-partwise>`);
+
+  assert.deepEqual(measures.map(({ playbackBeats }) => playbackBeats), [4, 1.5, 2.5]);
+  assert.deepEqual(measures[2].events, []);
+});
+
+test("reads sounding and notation ties for individual chord pitches", () => {
+  const { parts: [{ measures }] } = parseMusicXml(`<score-partwise><part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><tie type="start"/>
+        <notations><tied type="start"/><tied type="stop"/></notations></note>
+      <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration>
+        <notations><tied type="let-ring"/></notations></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><tie type="stop"/><tie type="start"/></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><notations><tied type="continue"/></notations></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><notations><tied type="stop"/></notations></note>
+    </measure>
+  </part></score-partwise>`);
+
+  assert.deepEqual(measures[0].events[0].pitches, [
+    { step: "C", alter: 0, octave: 4, tie: "start" },
+    { step: "E", alter: 0, octave: 4 },
+  ]);
+  assert.deepEqual(measures[1].events.map(({ pitches }) => pitches[0].tie), ["continue", "continue", "stop"]);
 });
 
 test("sniffs plain and compressed input and follows the MXL rootfile path", async () => {

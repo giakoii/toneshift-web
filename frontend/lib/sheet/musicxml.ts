@@ -37,6 +37,7 @@ interface ScoreBudget {
 
 interface PartState {
   divisions?: number;
+  meterBeats?: number;
   part: SheetPart;
 }
 
@@ -139,7 +140,22 @@ function parseKey(element: Element): SheetKey {
   return { fifths, mode: mode === "major" || mode === "minor" ? mode : null };
 }
 
-function parsePitch(element: Element): SheetPitch {
+function parseTie(note: Element): SheetPitch["tie"] {
+  const noteChildren = children(note);
+  const soundTies = noteChildren.filter((element) => element.localName === "tie");
+  const ties = soundTies.length ? soundTies : noteChildren
+    .filter((element) => element.localName === "notations")
+    .flatMap(children)
+    .filter((element) => element.localName === "tied");
+  if (!ties.length) return undefined;
+  const types = new Set(ties.map((element) => element.getAttribute("type")));
+  if (types.has("continue") || (types.has("start") && types.has("stop"))) return "continue";
+  if (types.has("start")) return "start";
+  if (types.has("stop")) return "stop";
+  return undefined;
+}
+
+function parsePitch(element: Element, note: Element): SheetPitch {
   const step = childText(element, "step");
   if (!/^[A-G]$/.test(step)) throw new Error("Tên nốt ghi trên bản nhạc không hợp lệ.");
   const octave = decimal(childText(element, "octave"), "Quãng tám của nốt");
@@ -150,7 +166,30 @@ function parsePitch(element: Element): SheetPitch {
   const alter = alterElement ? decimal(alterElement.textContent?.trim() ?? "", "Dấu hóa của nốt") : 0;
   if (!Number.isInteger(alter)) throw new Error("Chưa hỗ trợ nốt có dấu hóa vi cung.");
   if (Math.abs(alter) > 3) throw new Error("Chỉ hỗ trợ dấu hóa làm thay đổi cao độ tối đa ba nửa cung.");
-  return { step: step as SheetStep, alter, octave };
+  const pitch: SheetPitch = { step: step as SheetStep, alter, octave };
+  const tie = parseTie(note);
+  if (tie) pitch.tie = tie;
+  return pitch;
+}
+
+function readMeter(time: Element): number | undefined {
+  let total = 0;
+  let beats = 0;
+  for (const node of children(time)) {
+    if (node.localName === "senza-misura") return undefined;
+    const value = node.textContent?.trim() ?? "";
+    if (node.localName === "beats") {
+      if (beats || !/^\d+(?:\s*\+\s*\d+)*$/.test(value)) return undefined;
+      beats = value.split("+").reduce((sum, group) => sum + Number(group), 0);
+      if (!Number.isSafeInteger(beats) || beats <= 0) return undefined;
+    } else if (node.localName === "beat-type") {
+      const beatType = Number(value);
+      if (!beats || !/^\d+$/.test(value) || !Number.isSafeInteger(beatType) || beatType <= 0) return undefined;
+      total += (beats * 4) / beatType;
+      beats = 0;
+    }
+  }
+  return !beats && total > 0 && total <= MAX_MEASURE_QUARTERS ? total : undefined;
 }
 
 function readDuration(element: Element, state: PartState): number {
@@ -165,8 +204,11 @@ function readDuration(element: Element, state: PartState): number {
 
 function parseMeasureAt(element: Element, measure: SheetMeasure, state: PartState, budget: ScoreBudget) {
   let cursor = 0;
+  let extent = 0;
+  let measureMeterBeats = state.meterBeats;
   let anchor: NoteAnchor | undefined;
   const appendEvent = (event: Omit<SheetEvent, "id">): SheetEvent => {
+    extent = Math.max(extent, event.onset + event.duration);
     const id = `${state.part.measures.length}:${measure.events.length + 1}`;
     const result = { id, ...event };
     measure.events.push(result);
@@ -180,7 +222,15 @@ function parseMeasureAt(element: Element, measure: SheetMeasure, state: PartStat
         state.divisions = decimal(divisions.textContent?.trim() ?? "", "Giá trị divisions");
         if (state.divisions <= 0) throw new Error("Giá trị divisions phải lớn hơn 0.");
       }
-      for (const keyElement of children(node).filter((attribute) => attribute.localName === "key")) {
+      const attributes = children(node);
+      const times = attributes.filter((attribute) => attribute.localName === "time");
+      const time = times.find((attribute) => !attribute.hasAttribute("number")) ??
+        times.find((attribute) => attribute.getAttribute("number") === "1") ?? times[0];
+      if (time) {
+        state.meterBeats = readMeter(time);
+        if (cursor <= TIMING_EPSILON) measureMeterBeats = state.meterBeats;
+      }
+      for (const keyElement of attributes.filter((attribute) => attribute.localName === "key")) {
         const key = parseKey(keyElement);
         if (cursor > TIMING_EPSILON) throw new Error("Chưa hỗ trợ đổi hóa biểu giữa ô nhịp.");
         if (measure.key && (measure.key.fifths !== key.fifths || measure.key.mode !== key.mode)) {
@@ -198,6 +248,7 @@ function parseMeasureAt(element: Element, measure: SheetMeasure, state: PartStat
         throw new Error(`Vị trí của ${node.localName} nằm ngoài ô nhịp.`);
       }
       cursor = Math.max(0, cursor);
+      extent = Math.max(extent, cursor);
       anchor = undefined;
       continue;
     }
@@ -210,7 +261,7 @@ function parseMeasureAt(element: Element, measure: SheetMeasure, state: PartStat
     const pitchElement = child(node, "pitch");
     if (!isRest && !pitchElement) throw new Error("Chưa hỗ trợ nốt không có cao độ ghi trên bản nhạc.");
     if (isRest && pitchElement) throw new Error("Dấu lặng có thông tin cao độ không hợp lệ.");
-    const pitch = pitchElement ? parsePitch(pitchElement) : undefined;
+    const pitch = pitchElement ? parsePitch(pitchElement, node) : undefined;
     const staff = boundedText(childText(node, "staff") || "1", "Số khuông nhạc", MAX_NUMBER_LENGTH);
     const voice = boundedText(childText(node, "voice") || "1", "Mã bè nhạc", MAX_NUMBER_LENGTH);
 
@@ -233,6 +284,7 @@ function parseMeasureAt(element: Element, measure: SheetMeasure, state: PartStat
   }
 
   measure.events.sort((left, right) => left.onset - right.onset);
+  return { extent, measureMeterBeats };
 }
 
 function appendMeasure(source: Element, contents: Element | undefined, state: PartState, budget: ScoreBudget) {
@@ -241,10 +293,16 @@ function appendMeasure(source: Element, contents: Element | undefined, state: Pa
     "Số ô nhịp", MAX_NUMBER_LENGTH);
   const measure: SheetMeasure = { number, events: [] };
   state.part.measures.push(measure);
-  if (!contents) return;
 
   try {
-    parseMeasureAt(contents, measure, state, budget);
+    const { extent, measureMeterBeats } = contents ? parseMeasureAt(contents, measure, state, budget) :
+      { extent: 0, measureMeterBeats: state.meterBeats };
+    const isFirstWithNotes = state.part.measures.length === 1 &&
+      measure.events.some((event) => event.duration > 0 && event.pitches.length > 0);
+    const isPickup = extent > 0 && (source.getAttribute("implicit") === "yes" ||
+      (!source.hasAttribute("implicit") && isFirstWithNotes));
+    const playbackBeats = isPickup ? extent : Math.max(extent, measureMeterBeats ?? 0);
+    if (playbackBeats > 0) measure.playbackBeats = playbackBeats;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`${state.part.name}, ô nhịp ${number}. ${message}`);

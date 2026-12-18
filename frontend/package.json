@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --import ./tests/register-typescript.mjs --test ./tests/key-detection.test.ts ./tests/sheet-musicxml.test.ts ./tests/sheet-transpose.test.ts ./tests/sheet-recognize-route.test.ts",
+    "test": "node --import ./tests/register-typescript.mjs --test ./tests/key-detection.test.ts ./tests/sheet-musicxml.test.ts ./tests/sheet-transpose.test.ts ./tests/sheet-recognize-route.test.ts ./tests/sheet-playback.test.ts",
     "lint": "eslint"
   },
   "dependencies": {

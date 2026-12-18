@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { paperActionClass } from "@/components/converter/workbenchStyles";
 import { formatSheetPitch } from "@/lib/sheet/transpose";
 import type { SheetEvent, SheetMeasure, SheetPitch, SheetStep } from "@/lib/sheet/types";
@@ -20,6 +20,8 @@ const selectClass = "min-h-11 w-full min-w-0 cursor-pointer rounded-lg border bo
 type Props = {
   measures: readonly SheetMeasure[];
   measureIndex: number;
+  playbackControls: ReactNode;
+  activeEventIds: ReadonlySet<string>;
   onMeasure: (index: number) => void;
   onEdit: (eventId: string, pitches: SheetPitch[]) => void;
 };
@@ -51,12 +53,24 @@ function PitchEditor({ pitch, onChange }: { pitch: SheetPitch; onChange: (pitch:
   );
 }
 
-export default function SheetReview({ measures, measureIndex, onMeasure, onEdit }: Props) {
+export default function SheetReview({ measures, measureIndex, playbackControls, activeEventIds, onMeasure, onEdit }: Props) {
   const [selection, setSelection] = useState<{ eventId: string; pitchIndex: number } | null>(null);
+  const eventList = useRef<HTMLOListElement>(null);
   const measure = measures[measureIndex];
   const selectedEvent = measure?.events.find(({ id }) => id === selection?.eventId);
   const selectedIndex = selection?.pitchIndex ?? 0;
   const selectedPitch = selectedEvent?.pitches[selectedIndex];
+
+  useEffect(() => {
+    const list = eventList.current;
+    const row = list?.querySelector<HTMLElement>('[data-playing="true"]');
+    if (!list || !row) return;
+
+    const visible = list.getBoundingClientRect();
+    const playing = row.getBoundingClientRect();
+    if (playing.top < visible.top) list.scrollTop += playing.top - visible.top;
+    else if (playing.bottom > visible.bottom) list.scrollTop += playing.bottom - visible.bottom;
+  }, [activeEventIds]);
 
   function chooseMeasure(index: number) {
     setSelection(null);
@@ -92,12 +106,14 @@ export default function SheetReview({ measures, measureIndex, onMeasure, onEdit 
           <ChevronRight size={19} aria-hidden="true" />
         </button>
       </div>
+      {playbackControls}
       {measure.events.length === 0 ? (
         <p className="rounded-lg border border-border bg-background p-3 text-sm/6 text-muted-foreground">Ô nhịp này trống trong phần đang chọn.</p>
       ) : (
-        <ol className="max-h-[28rem] divide-y divide-border overflow-y-auto rounded-lg border border-border bg-background" aria-label={`Nốt trong ô ${measure.number}`}>
+        <ol ref={eventList} className="max-h-[28rem] divide-y divide-border overflow-y-auto rounded-lg border border-border bg-background" aria-label={`Nốt trong ô ${measure.number}`}>
           {measure.events.map((event) => (
-            <li key={event.id} className="grid gap-2 p-3">
+            <li key={event.id} data-playing={activeEventIds.has(event.id) ? "true" : undefined}
+              className="grid gap-2 border-l-2 border-l-transparent p-3 data-[playing=true]:border-l-primary data-[playing=true]:bg-accent">
               <p className="text-xs/5 text-muted-foreground wrap-anywhere">
                 Khuông {event.staff} · Bè {event.voice} · Vị trí {event.onset} · Độ dài {event.duration} phách nốt đen
               </p>

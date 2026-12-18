@@ -1,13 +1,15 @@
-import { ArrowRight, Clipboard, Download, Music2, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, Clipboard, Download, Music2, Play, SlidersHorizontal, Square } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { paperActionClass, primaryActionClass } from "@/components/converter/workbenchStyles";
 import { WESTERN_TO_VIET } from "@/constants/musical-keys";
 import type { KeyMode } from "@/lib/key-spelling";
 import { MAX_SHEET_TITLE_LENGTH } from "@/lib/sheet/files";
-import { detectSheetKey, formatSheetEvents } from "@/lib/sheet/transpose";
+import { DEFAULT_PLAYBACK_BPM, MAX_PLAYBACK_BPM, MIN_PLAYBACK_BPM } from "@/lib/sheet/playback";
+import { detectSheetKey, formatSheetEvents, formatSheetPitch, transposeSheetPitch } from "@/lib/sheet/transpose";
 import type { SheetNotation, SheetTransposition } from "@/lib/sheet/transpose";
 import type { SheetEvent, SheetPart, SheetPitch, SheetScore } from "@/lib/sheet/types";
 import SheetReview from "./SheetReview";
+import { useSheetPlayback, type SheetPlaybackMode } from "./useSheetPlayback";
 
 const cardClass = "grid min-w-0 content-start gap-3 rounded-xl border border-border bg-card p-4 lg:gap-4 lg:p-6";
 const captionClass = "grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground";
@@ -18,6 +20,7 @@ const allKeys = ["C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G
 
 type Source = { tonic: string; mode: KeyMode | null };
 type OutputMode = "original" | "transpose";
+type Conversion = { text: Record<SheetNotation, string>; transposition: SheetTransposition };
 
 function specificKeyLabel(tonic: string, mode: KeyMode | null) {
   const letter = tonic[0];
@@ -118,12 +121,14 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
   const [destination, setDestination] = useState("");
   const [direction, setDirection] = useState<SheetTransposition["direction"]>("up");
   const [notation, setNotation] = useState<SheetNotation>("solfege");
-  const [result, setResult] = useState<Record<SheetNotation, string> | null>(null);
+  const [result, setResult] = useState<Conversion | null>(null);
   const [copyStatus, setCopyStatus] = useState("");
   const [conversionError, setConversionError] = useState("");
   const [title, setTitle] = useState(() => titleSuggestion.slice(0, MAX_SHEET_TITLE_LENGTH).replace(/\p{Cs}$/u, ""));
+  const [tempo, setTempo] = useState(DEFAULT_PLAYBACK_BPM);
   const outputRef = useRef<HTMLTextAreaElement>(null);
   const downloadDialog = useRef<HTMLDialogElement>(null);
+  const playback = useSheetPlayback();
 
   const part = useMemo(() => {
     const original = score.parts[partIndex];
@@ -157,9 +162,19 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
     : null, [outputMode, part, staff, voice]);
   const source = manual ?? { tonic: detected?.tonic ?? "", mode: detected?.mode ?? null };
   const hasEvents = filtered?.measures.some(({ events }) => events.length);
+  const currentMeasure = filtered?.measures[measureIndex];
+  const canListen = Boolean(currentMeasure?.events.some(({ pitches }) => pitches.length));
+  const playingTransposition = playback.mode === "transpose" ? result?.transposition : undefined;
+  const soundingPitches = playback.activeEventIds.size
+    ? [...new Set(currentMeasure?.events
+      .filter(({ id }) => playback.activeEventIds.has(id))
+      .flatMap(({ pitches }) => pitches.map((pitch) =>
+        formatSheetPitch(playingTransposition ? transposeSheetPitch(pitch, playingTransposition) : pitch, "western"),
+      )))].join(" · ")
+    : "";
   const ready = Boolean(source.tonic && destination && hasEvents);
   const output = useMemo(() => {
-    if (outputMode === "transpose") return result?.[notation] ?? "";
+    if (outputMode === "transpose") return result?.text[notation] ?? "";
     return filtered && hasEvents ? createOutput(filtered, notation) : "";
   }, [outputMode, result, notation, filtered, hasEvents]);
   const defaultName = makeDownloadName(fileName.replace(/\.[^.]+$/, "") || "bannhac", outputMode);
@@ -167,15 +182,26 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
   const titleName = safeTitle ? makeDownloadName(safeTitle, outputMode) : "";
 
   function changeOutputMode(mode: OutputMode) {
+    playback.stop();
     setOutputMode(mode);
     setCopyStatus("");
     setConversionError("");
   }
 
   function invalidateResult() {
+    playback.stop();
     setResult(null);
     setCopyStatus("");
     setConversionError("");
+  }
+
+  function listen(mode: SheetPlaybackMode) {
+    if (!currentMeasure || !canListen || (mode === "transpose" && !result)) return;
+    if (playback.mode === mode) {
+      playback.stop();
+      return;
+    }
+    void playback.play(mode, currentMeasure.events, tempo, mode === "transpose" ? result?.transposition : undefined);
   }
 
   async function copyOutput() {
@@ -290,8 +316,12 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
               <p className="text-xs/5 text-muted-foreground">Tone đích giữ nguyên giọng trưởng hoặc thứ của bản gốc.</p>
               <button type="button" className={`${primaryActionClass} justify-self-start`} disabled={!ready} onClick={() => {
                 const next = { from: source.tonic, to: destination, mode: source.mode, direction };
+                playback.stop();
                 try {
-                  setResult({ western: createOutput(filtered, "western", next), solfege: createOutput(filtered, "solfege", next) });
+                  setResult({
+                    transposition: next,
+                    text: { western: createOutput(filtered, "western", next), solfege: createOutput(filtered, "solfege", next) },
+                  });
                   setConversionError("");
                 } catch (error) {
                   setConversionError(error instanceof Error ? error.message : "Không thể đổi tone các nốt trong phần đang chọn.");
@@ -390,7 +420,46 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
           key={JSON.stringify([partIndex, staff, voice])}
           measures={filtered.measures}
           measureIndex={measureIndex}
-          onMeasure={setMeasureIndex}
+          activeEventIds={playback.activeEventIds}
+          playbackControls={(
+            <div role="group" aria-label="Nghe thử ô nhịp" className="grid gap-2 rounded-lg border border-border bg-background p-3">
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={paperActionClass} disabled={!canListen} aria-pressed={playback.mode === "original"} onClick={() => listen("original")}>
+                  <Play size={16} aria-hidden="true" /> Nghe nốt gốc
+                </button>
+                <button type="button" className={paperActionClass} disabled={!canListen || !result} aria-pressed={playback.mode === "transpose"} onClick={() => listen("transpose")}>
+                  <Play size={16} aria-hidden="true" /> Nghe nốt đã đổi tone
+                </button>
+                <button type="button" className={paperActionClass} disabled={!playback.mode} onClick={playback.stop}>
+                  <Square size={15} aria-hidden="true" /> Dừng
+                </button>
+              </div>
+              <label htmlFor="sheet-playback-bpm" className="text-xs font-semibold text-muted-foreground">Tốc độ phát</label>
+              <div className="flex min-h-8 items-center gap-3">
+                <input id="sheet-playback-bpm" type="range" min={MIN_PLAYBACK_BPM} max={MAX_PLAYBACK_BPM} value={tempo}
+                  aria-valuetext={String(tempo) + " BPM"} className="min-w-0 flex-1 accent-primary"
+                  onChange={(event) => {
+                    playback.stop();
+                    setTempo(event.currentTarget.valueAsNumber);
+                  }} />
+                <span className="w-16 text-right text-sm tabular-nums">{tempo} BPM</span>
+              </div>
+              {!result && canListen && <p className="text-xs/5 text-muted-foreground">Bấm Đổi tone để nghe bản đã đổi.</p>}
+              {playback.mode && (
+                <div className="flex min-h-5 items-baseline justify-between gap-3">
+                  <p role="status" className="text-xs/5 text-muted-foreground">
+                    {playback.mode === "original" ? "Đang nghe nốt gốc" : "Đang nghe nốt đã đổi tone"}
+                  </p>
+                  <span className="text-right font-mono text-sm font-semibold">{soundingPitches}</span>
+                </div>
+              )}
+              {playback.error && <p role="alert" className="text-xs/5 text-danger">{playback.error}</p>}
+            </div>
+          )}
+          onMeasure={(index) => {
+            playback.stop();
+            setMeasureIndex(index);
+          }}
           onEdit={(eventId, pitches) => {
             setEdits((previous) => {
               const next = new Map(previous);

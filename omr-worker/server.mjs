@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareImage } from './prepare-image.mjs';
 
 const MAX_INPUT = 4 * 1024 * 1024;
 const MAX_OUTPUT = 4 * 1024 * 1024;
@@ -67,7 +68,11 @@ async function recognize(data, extension, disconnect) {
     const directory = await mkdtemp(join(tmpdir(), 'toneshift-omr-'));
     try {
         const input = join(directory, `score.${extension}`);
-        await writeFile(input, data, { signal: disconnect });
+        const isImage = extension !== 'pdf';
+        const prepared = isImage ? await prepareImage(data).catch(() => {
+            throw new RequestError(422, noScore);
+        }) : data;
+        await writeFile(input, prepared, { signal: disconnect });
 
         const timeout = AbortSignal.timeout(JOB_TIMEOUT);
         const signal = AbortSignal.any([disconnect, timeout]);
@@ -76,8 +81,10 @@ async function recognize(data, extension, disconnect) {
             '-batch', '-transcribe', '-export', '-output', directory,
             '-constant', 'org.audiveris.omr.sheet.BookManager.useSeparateBookFolders=false',
             '-constant', 'org.audiveris.omr.sheet.BookManager.useCompression=false',
-            '--', input,
         ];
+        // Uneven staff margins in a single scan can look like movement boundaries.
+        if (isImage) args.push('-constant', 'org.audiveris.omr.sheet.ProcessingSwitches.indentations=false');
+        args.push('--', input);
 
         const processResult = await new Promise(resolve => {
             // Run the launcher without a shell. Limit each generated file, including logs.

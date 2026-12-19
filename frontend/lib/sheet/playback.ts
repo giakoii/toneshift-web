@@ -7,9 +7,11 @@ export const DEFAULT_PLAYBACK_BPM = 90;
 
 const GRACE_SECONDS = 0.075;
 const SCHEDULE_AHEAD_SECONDS = 0.1;
+const SCORE_LOOKAHEAD_SECONDS = 1;
 const SCHEDULE_INTERVAL_MS = 25;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_OSCILLATORS = 512;
+const MAX_QUEUED_VOICES = MAX_OSCILLATORS * 2;
 const TIE_TIMING_EPSILON = 1e-7;
 const STEP_SEMITONES: Record<SheetPitch["step"], number> = {
   C: 0,
@@ -262,8 +264,9 @@ export function startScorePlayback(
   function schedule() {
     const now = context.currentTime;
     if (stopped || now >= finishTime) return;
-    const horizon = now + SCHEDULE_AHEAD_SECONDS;
-    while (nextNote < notes.length && startTime + notes[nextNote].start <= horizon) {
+    // A separate lookahead keeps bar transitions on the audio clock during UI stalls.
+    const horizon = now + SCORE_LOOKAHEAD_SECONDS;
+    while (nextNote < notes.length && voices.size < MAX_QUEUED_VOICES && startTime + notes[nextNote].start <= horizon) {
       const note = notes[nextNote++];
       const end = startTime + note.end;
       if (end > now) {

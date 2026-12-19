@@ -149,6 +149,31 @@ test("uses legacy event durations at the BPM and transposes each measure without
   assert.equal(playback.isFinished(), true);
 });
 
+test("keeps the next bar on the beat when the browser timer runs late", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const context = new FakeContext();
+  const playback = startScorePlayback(context as unknown as AudioContext, [
+    { number: "1", events: [note("a", 0, 1, "C")] },
+    { number: "2", events: [note("b", 0, 1, "E")] },
+    { number: "3", events: [note("c", 0, 1, "G")] },
+  ], 120);
+  try {
+    assert.equal(context.oscillators.length, 2);
+    context.currentTime = 10.2;
+    t.mock.timers.tick(200);
+    assert.equal(context.oscillators.length, 3);
+
+    // The audio clock keeps running while the main thread is blocked.
+    context.currentTime = 11.35;
+    t.mock.timers.tick(1150);
+    const [, second, third] = context.oscillators;
+    assert.equal(third.starts[0], second.stops[0]);
+    assert.deepEqual(playback.getActiveEventIds(), ["c"]);
+  } finally {
+    playback.stop();
+  }
+});
+
 test("sustains tied notes across measures while advancing their individual highlights", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const context = new FakeContext();

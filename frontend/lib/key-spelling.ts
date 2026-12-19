@@ -1,4 +1,4 @@
-import { CHROMATIC_SCALE, FLAT_ALIASES, KEY_DISPLAY_NAMES, WESTERN_TO_VIET } from "@/constants/musical-keys";
+import { KEY_DISPLAY_NAMES, NATURAL_PITCHES, WESTERN_TO_VIET } from "@/constants/musical-keys";
 
 /**
  * Key-aware note spelling used by transposition and key suggestions.
@@ -17,16 +17,6 @@ export type KeySpelling = {
   prefersFlats: boolean;
 };
 
-const NATURAL_PITCHES: Record<string, number> = {
-  C: 0,
-  D: 2,
-  E: 4,
-  F: 5,
-  G: 7,
-  A: 9,
-  B: 11,
-};
-
 const LETTERS = ["C", "D", "E", "F", "G", "A", "B"] as const;
 
 // Prefer the key names a musician would normally write. In particular, the
@@ -41,28 +31,39 @@ const CONVENTIONAL_TONICS: Record<KeyMode, readonly string[]> = {
 const MAJOR_INTERVALS = [0, 2, 4, 5, 7, 9, 11] as const;
 const MINOR_INTERVALS = [0, 2, 3, 5, 7, 8, 10] as const;
 
-function normalizeTonic(tonic: string): number {
-  const normalized = tonic
-    .trim()
-    .replace(/♯/g, "#")
-    .replace(/♭/g, "b");
-  const name = normalized.charAt(0).toUpperCase() + normalized.slice(1).toLowerCase();
-  const pitchClass = CHROMATIC_SCALE.indexOf(FLAT_ALIASES[name] ?? name);
-  if (pitchClass >= 0) {
-    return pitchClass;
-  }
+const NOTE_NAME = /^([A-Ga-g])([#♯]{0,2}|[b♭]{0,2})$/;
 
-  throw new Error(`Unsupported tonic: ${tonic}`);
-}
-
-function normalizePitchClass(pitchClass: number): number {
+/** Wrap any integer into a pitch class from 0 (C) to 11 (B). */
+export function normalizePitchClass(pitchClass: number): number {
   return ((pitchClass % 12) + 12) % 12;
 }
 
-function accidentalForDifference(difference: number): string {
-  if (difference === 0) return "";
-  if (difference > 0) return "#".repeat(difference);
-  return "b".repeat(-difference);
+/**
+ * Pitch class of a key or note name such as "C", "f#", "Bb", "E♭" or "F##".
+ * Throws for anything else so a wrong key never transposes silently.
+ */
+export function pitchClassOf(name: string): number {
+  const match = NOTE_NAME.exec(name.trim());
+  if (!match) throw new Error(`Tone không hợp lệ: ${name}`);
+  const [, letter, accidental] = match;
+  const direction = /[#♯]/.test(accidental) ? 1 : -1;
+  return normalizePitchClass(NATURAL_PITCHES[letter.toUpperCase()] + direction * accidental.length);
+}
+
+/** ASCII accidentals for a signed alteration: 2 → "##", -1 → "b", 0 → "". */
+export function accidentalText(alteration: number): string {
+  return alteration >= 0 ? "#".repeat(alteration) : "b".repeat(-alteration);
+}
+
+/** Replace ASCII accidentals with ♯ and ♭ for display. */
+export function toUnicodeAccidentals(text: string): string {
+  return text.replace(/#/g, "♯").replace(/b/g, "♭");
+}
+
+/** Vietnamese display name of a Western note or key name, e.g. "Bb" → "Si♭". */
+export function vietnameseNoteName(name: string): string {
+  const root = name.charAt(0).toUpperCase();
+  return `${WESTERN_TO_VIET[root] ?? root}${toUnicodeAccidentals(name.slice(1))}`;
 }
 
 function spellNote(letter: string, pitchClass: number): string {
@@ -75,7 +76,7 @@ function spellNote(letter: string, pitchClass: number): string {
   if (difference > 6) difference -= 12;
   if (difference < -6) difference += 12;
 
-  return `${letter}${accidentalForDifference(difference)}`;
+  return `${letter}${accidentalText(difference)}`;
 }
 
 function tonicLetter(tonic: string): (typeof LETTERS)[number] {
@@ -94,25 +95,20 @@ function prefersFlats(notes: ReadonlyMap<number, string>): boolean {
   return flats > sharps;
 }
 
-function vietnameseTonic(tonic: string): string {
-  const root = tonic.charAt(0).toUpperCase();
-  return `${WESTERN_TO_VIET[root] ?? root}${tonic.slice(1).replace(/b/g, "♭").replace(/#/g, "♯")}`;
-}
-
 /**
  * Format a key for the reader/status UI. Without a mode, preserve the app's
  * existing neutral dropdown labels; with a mode, show the conventional key
  * and its Vietnamese major/minor name.
  */
 export function formatKeyLabel(tonic: string, mode: KeyMode | null): string {
-  const pitchClass = normalizeTonic(tonic);
+  const pitchClass = pitchClassOf(tonic);
   if (mode === null) {
     return KEY_DISPLAY_NAMES[pitchClass];
   }
 
   const name = CONVENTIONAL_TONICS[mode][pitchClass];
   const modeName = mode === "major" ? "trưởng" : "thứ";
-  return `${name} (${vietnameseTonic(name)} ${modeName})`;
+  return `${name} (${vietnameseNoteName(name)} ${modeName})`;
 }
 
 /**
@@ -121,7 +117,7 @@ export function formatKeyLabel(tonic: string, mode: KeyMode | null): string {
  * classes are not already occupied by a natural-minor degree.
  */
 export function getKeySpelling(tonic: string, mode: KeyMode, preserveTonicSpelling = false): KeySpelling {
-  const tonicPitch = normalizeTonic(tonic);
+  const tonicPitch = pitchClassOf(tonic);
   const tonicName = preserveTonicSpelling
     ? tonic.trim().replace(/♯/g, "#").replace(/♭/g, "b")
     : CONVENTIONAL_TONICS[mode][tonicPitch];

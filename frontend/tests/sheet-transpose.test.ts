@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CHROMATIC_SCALE } from "@/constants/musical-keys";
-import { detectSheetKey, formatSheetEvents, formatSheetPitch, transposeSheetPitch } from "@/lib/sheet/transpose";
+import { detectKey, detectKeyFromPitchClasses } from "@/lib/detect-key";
+import { createSheetTransposer, detectSheetKey, formatSheetEvents, formatSheetPitch, type SheetTransposition } from "@/lib/sheet/transpose";
+import type { Token } from "@/lib/transpose";
 import type { SheetEvent, SheetPart, SheetPitch } from "@/lib/sheet/types";
+
+function transposeSheetPitch(source: SheetPitch, options: SheetTransposition): SheetPitch {
+  return createSheetTransposer(options)(source);
+}
 
 function pitch(step: SheetPitch["step"], octave = 4, alter = 0): SheetPitch {
   return { step, octave, alter };
@@ -84,4 +90,36 @@ test("uses a declared key, asks for a choice when a signature lacks mode, and in
     tonic: null, mode: null, source: "suggestion",
     suggestions: [{ tonic: "Bb", mode: "major" }, { tonic: "G", mode: "minor" }],
   });
+});
+
+test("detects a key from pitch classes exactly like the note-token path", () => {
+  const melodies = [
+    [],
+    [0, 4],
+    [4, 6, 7, 9, 11, 0, 2, 4],
+    [0, 2, 4, 5, 7, 9, 11, 0],
+    [9, 11, 0, 2, 4, 5, 8, 9],
+    [2, 4, 6, 7, 9, 11, 1, 2, 2, 7, 2],
+    [7, 7, 0, 0, 2, 2, 7, 5, 5, 4, 4, 2, 2, 0],
+    [1, 3, 5, 6, 8, 10, 0, 1],
+  ];
+  for (const pitchClasses of melodies) {
+    const tokens: Token[] = pitchClasses.map((pitchClass) => ({ type: "note", value: CHROMATIC_SCALE[pitchClass] }));
+    assert.deepEqual(detectKeyFromPitchClasses(pitchClasses), detectKey("", tokens), pitchClasses.join(","));
+  }
+});
+
+test("rejects an invalid key before transposing", () => {
+  assert.throws(
+    () => createSheetTransposer({ from: "H", to: "C", mode: null, direction: "up" }),
+    /Tone không hợp lệ: H/,
+  );
+  // The transposer spells from the tonic letters, so it keeps the strict uppercase ASCII names.
+  for (const to of ["c", "E♭", " C"]) {
+    assert.throws(() => createSheetTransposer({ from: "C", to, mode: null, direction: "up" }), /Tone không hợp lệ/, to);
+  }
+});
+
+test("leaves pitches unchanged without a transposition", () => {
+  assert.deepEqual(createSheetTransposer()(pitch("F", 4, 1)), pitch("F", 4, 1));
 });

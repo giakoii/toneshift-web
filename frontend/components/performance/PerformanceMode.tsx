@@ -7,7 +7,8 @@ import { ArrowDown, ArrowUp, Minus, Pause, Play, Plus, X } from "lucide-react";
 import { useAutoScroll, SPEED_STEP, MIN_SPEED, MAX_SPEED } from "@/hooks/useAutoScroll";
 import { useIsMounted } from "@/hooks/useIsMounted";
 import { useWakeLock } from "@/hooks/useWakeLock";
-import { isTablatureLine, parseTokens } from "@/lib/transpose";
+import { splitTokensByLine } from "@/lib/token-lines";
+import { isTablatureLine, type Token } from "@/lib/transpose";
 
 const FONT_SIZES = [16, 18, 20, 24, 28, 32, 40];
 const DEFAULT_FONT_INDEX = 2;
@@ -25,7 +26,7 @@ const SHORTCUTS = [
 
 interface PerformanceModeProps {
   title: string;
-  text: string;
+  tokens: Token[];
   toneLabel?: string;
   onClose: () => void;
 }
@@ -43,11 +44,11 @@ function readStoredFontIndex(): number {
   return DEFAULT_FONT_INDEX;
 }
 
-function StageChart({ text, scale }: { text: string; scale: number }) {
-  const lines = useMemo(() => text.split(/\r?\n/).map((line) => ({
-    line,
-    tokens: parseTokens(line),
-  })), [text]);
+function StageChart({ tokens: allTokens, scale }: { tokens: Token[]; scale: number }) {
+  const lines = useMemo(() => splitTokensByLine(allTokens).map((tokens) => ({
+    line: tokens.map((token) => token.value).join(""),
+    tokens,
+  })), [allTokens]);
 
   return (
     <div style={{ "--stage-font-scale": scale } as CSSProperties} className="flex flex-col gap-4 md:gap-6">
@@ -95,7 +96,7 @@ function StageChart({ text, scale }: { text: string; scale: number }) {
   );
 }
 
-export default function PerformanceMode({ title, text, toneLabel, onClose }: PerformanceModeProps) {
+export default function PerformanceMode({ title, tokens, toneLabel, onClose }: PerformanceModeProps) {
   const mounted = useIsMounted();
   const dialogRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -254,7 +255,7 @@ export default function PerformanceMode({ title, text, toneLabel, onClose }: Per
         }}
       >
         <main className="mx-auto min-h-full max-w-[1040px] px-4 pt-[88px] pb-[max(148px,50dvh)] md:px-8 md:pt-[104px] md:pb-[max(136px,50dvh)]">
-          <StageChart text={text} scale={fontScale} />
+          <StageChart tokens={tokens} scale={fontScale} />
         </main>
       </div>
 

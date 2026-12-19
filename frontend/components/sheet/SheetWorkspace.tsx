@@ -1,101 +1,22 @@
 import { ArrowRight, Clipboard, Download, Music2, Play, SlidersHorizontal, Square } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { paperActionClass, primaryActionClass } from "@/components/converter/workbenchStyles";
-import { WESTERN_TO_VIET } from "@/constants/musical-keys";
 import type { KeyMode } from "@/lib/key-spelling";
 import { MAX_SHEET_TITLE_LENGTH } from "@/lib/sheet/files";
+import { createOutput, keyOptions, makeDownloadName, sanitizeFileStem, specificKeyLabel, type OutputMode } from "@/lib/sheet/output";
 import { DEFAULT_PLAYBACK_BPM, MAX_PLAYBACK_BPM, MIN_PLAYBACK_BPM } from "@/lib/sheet/playback";
-import { detectSheetKey, formatSheetEvents, formatSheetPitch, transposeSheetPitch } from "@/lib/sheet/transpose";
+import { createSheetTransposer, detectSheetKey, formatSheetPitch } from "@/lib/sheet/transpose";
 import type { SheetNotation, SheetTransposition } from "@/lib/sheet/transpose";
-import type { SheetEvent, SheetPart, SheetPitch, SheetScore } from "@/lib/sheet/types";
+import type { SheetPitch, SheetScore } from "@/lib/sheet/types";
 import SheetReview from "./SheetReview";
 import { useSheetPlayback, type SheetPlaybackMode, type SheetPlaybackScope } from "./useSheetPlayback";
 
 const cardClass = "grid min-w-0 content-start gap-3 rounded-xl border border-border bg-card p-4 lg:gap-4 lg:p-6";
 const captionClass = "grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground";
 const selectClass = "min-h-11 w-full min-w-0 cursor-pointer rounded-lg border border-border bg-background px-2.5 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-55";
-const majorKeys = ["C", "C#", "Db", "D", "Eb", "E", "F", "F#", "Gb", "G", "Ab", "A", "Bb", "B", "Cb"];
-const minorKeys = ["C", "C#", "D", "D#", "Eb", "E", "F", "F#", "G", "G#", "Ab", "A", "A#", "Bb", "B"];
-const allKeys = ["C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B", "Cb"];
 
 type Source = { tonic: string; mode: KeyMode | null };
-type OutputMode = "original" | "transpose";
 type Conversion = { text: Record<SheetNotation, string>; transposition: SheetTransposition };
-
-function specificKeyLabel(tonic: string, mode: KeyMode | null) {
-  const letter = tonic[0];
-  const accidental = tonic.slice(1).replace(/#/g, "♯").replace(/b/g, "♭");
-  const name = `${WESTERN_TO_VIET[letter] ?? letter}${accidental}`;
-  const modeLabel = mode === "major" ? " trưởng" : mode === "minor" ? " thứ" : "";
-  return `${letter}${accidental} (${name}${modeLabel})`;
-}
-
-function keyOptions(mode: KeyMode | null, selection: string) {
-  const keys = mode === "major" ? majorKeys : mode === "minor" ? minorKeys : allKeys;
-  const values = selection && !keys.includes(selection) ? [...keys, selection] : keys;
-  return values.map((value) => ({ value, label: specificKeyLabel(value, mode) }));
-}
-
-function createOutput(part: SheetPart, notation: SheetNotation, transposition?: SheetTransposition) {
-  const lanes = new Map<string, { label: string; bars: Map<number, SheetEvent[]> }>();
-  for (const [index, measure] of part.measures.entries()) {
-    for (const event of measure.events) {
-      const key = JSON.stringify([event.staff, event.voice]);
-      let lane = lanes.get(key);
-      if (!lane) {
-        lane = { label: `Khuông ${event.staff} · Bè ${event.voice}`, bars: new Map() };
-        lanes.set(key, lane);
-      }
-      const events = lane.bars.get(index);
-      if (events) events.push(event);
-      else lane.bars.set(index, [event]);
-    }
-  }
-
-  if (lanes.size === 1) {
-    const measures = part.measures.map(({ events }) => formatSheetEvents(events, notation, transposition));
-    const lines: string[] = [];
-    for (let start = 0; start < measures.length; start += 4) {
-      lines.push(`| ${measures.slice(start, start + 4).join(" | ")} |`);
-    }
-    return lines.join("\n");
-  }
-
-  return [...lanes.values()].map(({ label, bars }) => {
-    const lines = [label];
-    let start = 0;
-    let last = -1;
-    let run: string[] = [];
-    function appendRun() {
-      if (!run.length) return;
-      lines.push(`Ô ${part.measures[start].number} | ${run.join(" | ")} |`);
-      run = [];
-    }
-
-    for (const [index, events] of bars) {
-      if (index !== last + 1 || run.length === 4) appendRun();
-      if (!run.length) start = index;
-      run.push(formatSheetEvents(events, notation, transposition));
-      last = index;
-    }
-    appendRun();
-    return lines.join("\n");
-  }).join("\n\n");
-}
-
-function makeDownloadName(stem: string, outputMode: OutputMode) {
-  const suffix = outputMode === "original" ? "not-goc" : "doi-tone";
-  return `${stem}-${suffix}.txt`;
-}
-
-function sanitizeFileStem(stem: string) {
-  const cleaned = stem.replace(/[<>:"/\\|?*\p{Cc}\p{Cf}]/gu, "").trim().replace(/^[. ]+|[. ]+$/g, "");
-  if (!cleaned) return "";
-  const safe = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:[. ]|$)/i.test(cleaned) ? "_" + cleaned : cleaned;
-  const bytes = new Uint8Array(240);
-  const { written } = new TextEncoder().encodeInto(safe, bytes);
-  return new TextDecoder().decode(bytes.subarray(0, written)).trimEnd();
-}
 
 function downloadText(text: string, downloadName: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
@@ -168,12 +89,11 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
     ? Boolean(filtered?.measures.some(({ events }) => events.some(({ pitches }) => pitches.length)))
     : Boolean(currentMeasure?.events.some(({ pitches }) => pitches.length));
   const playingTransposition = playback.mode === "transpose" ? result?.transposition : undefined;
+  const transposePlaying = useMemo(() => createSheetTransposer(playingTransposition), [playingTransposition]);
   const soundingPitches = playback.activeEventIds.size
     ? [...new Set(currentMeasure?.events
       .filter(({ id }) => playback.activeEventIds.has(id))
-      .flatMap(({ pitches }) => pitches.map((pitch) =>
-        formatSheetPitch(playingTransposition ? transposeSheetPitch(pitch, playingTransposition) : pitch, "western"),
-      )))].join(" · ")
+      .flatMap(({ pitches }) => pitches.map((pitch) => formatSheetPitch(transposePlaying(pitch), "western"))))].join(" · ")
     : "";
   const ready = Boolean(source.tonic && destination && hasEvents);
   const output = useMemo(() => {

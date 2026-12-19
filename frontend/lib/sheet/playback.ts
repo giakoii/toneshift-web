@@ -1,5 +1,6 @@
+import { NATURAL_PITCHES } from "@/constants/musical-keys";
 import type { SheetEvent, SheetMeasure, SheetPitch } from "@/lib/sheet/types";
-import { transposeSheetPitch, type SheetTransposition } from "@/lib/sheet/transpose";
+import { createSheetTransposer, type SheetTransposition } from "@/lib/sheet/transpose";
 
 export const MIN_PLAYBACK_BPM = 40;
 export const MAX_PLAYBACK_BPM = 220;
@@ -13,19 +14,10 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_OSCILLATORS = 512;
 const MAX_QUEUED_VOICES = MAX_OSCILLATORS * 2;
 const TIE_TIMING_EPSILON = 1e-7;
-const STEP_SEMITONES: Record<SheetPitch["step"], number> = {
-  C: 0,
-  D: 2,
-  E: 4,
-  F: 5,
-  G: 7,
-  A: 9,
-  B: 11,
-};
 
 function midiForPitch(pitch: SheetPitch): number {
   // In the sheet model C4 is octave 4, and MIDI C4 is 60.
-  return 12 + pitch.octave * 12 + STEP_SEMITONES[pitch.step] + pitch.alter;
+  return 12 + pitch.octave * 12 + NATURAL_PITCHES[pitch.step] + pitch.alter;
 }
 
 function frequencyForPitch(pitch: SheetPitch): number {
@@ -88,10 +80,6 @@ function peakPolyphony(notes: readonly PlaybackNote[]): number {
   return peak;
 }
 
-function playbackFrequency(pitch: SheetPitch, transposition?: SheetTransposition): number {
-  return frequencyForPitch(transposition ? transposeSheetPitch(pitch, transposition) : pitch);
-}
-
 function scheduleVoice(
   context: AudioContext,
   voices: Set<PlaybackVoice>,
@@ -147,8 +135,9 @@ export function startMeasurePlayback(
   const cues = timedEvents(events, startTime, 60 / boundedBpm(bpm));
   const sounded = cues.filter(({ event }) => event.pitches.length);
   const finishTime = cues.reduce((end, cue) => Math.max(end, cue.end), startTime);
+  const transpose = createSheetTransposer(transposition);
   const notes = sounded.flatMap(({ event, start, end }) =>
-    event.pitches.map((pitch) => ({ start, end, frequency: playbackFrequency(pitch, transposition) })));
+    event.pitches.map((pitch) => ({ start, end, frequency: frequencyForPitch(transpose(pitch)) })));
   const volume = Math.min(0.16, 0.75 / peakPolyphony(notes));
   const voices = new Set<PlaybackVoice>();
   let stopped = false;
@@ -179,12 +168,12 @@ export function startMeasurePlayback(
   };
 }
 
-function scoreNotes(cues: readonly EventCue[], transposition?: SheetTransposition): PlaybackNote[] {
+function scoreNotes(cues: readonly EventCue[], transpose: (pitch: SheetPitch) => SheetPitch): PlaybackNote[] {
   const notes: PlaybackNote[] = [];
   const openTies = new Map<string, PlaybackNote>();
   for (const { event, start, end } of cues) {
     for (const pitch of event.pitches) {
-      const note = { start, end, frequency: playbackFrequency(pitch, transposition) };
+      const note = { start, end, frequency: frequencyForPitch(transpose(pitch)) };
       if (!pitch.tie || event.duration === 0) {
         notes.push(note);
         continue;
@@ -236,7 +225,7 @@ export function startScorePlayback(
     measureDisplayStarts.push(Math.max(measureDisplayStarts.at(-1) ?? -Infinity, displayStart));
   }
   cues.sort((a, b) => a.start - b.start);
-  const notes = scoreNotes(cues, transposition);
+  const notes = scoreNotes(cues, createSheetTransposer(transposition));
   const peak = peakPolyphony(notes);
   if (peak > MAX_OSCILLATORS) {
     throw new RangeError("Bản nhạc có quá nhiều nốt ngân đồng thời. Hãy chọn một khuông hoặc bè.");

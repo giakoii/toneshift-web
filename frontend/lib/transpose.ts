@@ -1,8 +1,8 @@
-import { CHROMATIC_SCALE, FLAT_ALIASES } from "@/constants/musical-keys";
-import { getKeySpelling, type KeyMode } from "@/lib/key-spelling";
+import { CHROMATIC_SCALE, FLAT_SCALE, NATURAL_PITCHES } from "@/constants/musical-keys";
+import { getKeySpelling, normalizePitchClass, pitchClassOf, toUnicodeAccidentals, type KeyMode } from "@/lib/key-spelling";
 
 export interface Token {
-  type: "note" | "text" | "separator";
+  type: "note" | "text";
   value: string;
 }
 
@@ -26,7 +26,9 @@ const ci = (word: string) =>
 const VIET_ROOT = ["Sol", "Đô", "Đo", "Dô", "Do", "Rê", "Re", "Mi", "Fa", "La", "Si"].map(ci).join("|");
 const ROOT = `(?:${VIET_ROOT}|[A-Ga-g])`;
 const ACCIDENTAL = "(?:[#♯]{1,2}|[b♭]{1,2})";
-const QUALITY = "(?:maj|min|dim|aug|sus|add|m|M|\\d+|[#b♯♭+°ø]|\\([^()\\s]*\\))*";
+// Keep `\d` (not `\d+`): inside the outer `(...)*` a nested `+` makes CHORD_RE backtrack
+// exponentially on words like "C1111111111111111111111x". Both match the same language.
+const QUALITY = "(?:maj|min|dim|aug|sus|add|m|M|\\d|[#b♯♭+°ø]|\\([^()\\s]*\\))*";
 const CHORD_RE = new RegExp(
   `^(${ROOT})(${ACCIDENTAL}?)(${QUALITY})(?:([/⁄∕])(${ROOT})(${ACCIDENTAL}?))?$`,
   "u",
@@ -56,11 +58,6 @@ const TRAILING_PUNCT = /[\])}>.,;:!?"'*~]+$/;
 const IGNORABLE_WORD = /^(?:[.:!?"'*~=+<>…•·()[\]{}\\/]+|[([{]?[x×]?\d+[x×]?[)\]}]?[.:]?)$/i;
 const SECTION_LABEL = /^(?:intro|outro|verse|chorus|bridge|solo|coda|interlude|pre-?chorus|capo|đk|dk)$/i;
 
-const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
-const FLAT_TARGET_KEYS = new Set(["F", "A#", "D#", "G#", "C#"]);
-
-const WESTERN_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const VIET_PC: Record<string, number> = {
   "đô": 0, "đo": 0, "dô": 0, do: 0,
   "rê": 2, re: 2,
@@ -81,7 +78,7 @@ function isChord(text: string): boolean {
 }
 
 function rootToPc(root: string): number {
-  return /^[A-Ga-g]$/.test(root) ? WESTERN_PC[root.toUpperCase()] : VIET_PC[root.toLowerCase()];
+  return /^[A-Ga-g]$/.test(root) ? NATURAL_PITCHES[root.toUpperCase()] : VIET_PC[root.toLowerCase()];
 }
 
 function accidentalValue(acc: string): number {
@@ -95,7 +92,7 @@ export function readNote(symbol: string) {
   if (!match) return null;
   const [, root, accidental, quality, , bass] = match;
   return {
-    pitchClass: (rootToPc(root) + accidentalValue(accidental) + 12) % 12,
+    pitchClass: normalizePitchClass(rootToPc(root) + accidentalValue(accidental)),
     quality,
     solfege: !/^[A-Ga-g]$/.test(root),
     hasBass: Boolean(bass),
@@ -156,11 +153,11 @@ function formatRoot(
   spell: (pitchClass: number) => string,
   docStyle: VietStyle,
 ): string {
-  const pc = (rootToPc(root) + accidentalValue(acc) + semitones + 12) % 12;
+  const pc = normalizePitchClass(rootToPc(root) + accidentalValue(acc) + semitones);
   const note = spell(pc);
   const letter = note[0];
   let accOut = note.slice(1);
-  if (/[♯♭]/.test(acc)) accOut = accOut.replace(/#/g, "♯").replace(/b/g, "♭");
+  if (/[♯♭]/.test(acc)) accOut = toUnicodeAccidentals(accOut);
 
   if (/^[A-Ga-g]$/.test(root)) return applyCase(letter, root) + accOut;
 
@@ -183,10 +180,7 @@ function transposeChord(
 }
 
 function getSemitones(fromKey: string, toKey: string): number {
-  const from = CHROMATIC_SCALE.indexOf(FLAT_ALIASES[fromKey] ?? fromKey);
-  const to = CHROMATIC_SCALE.indexOf(FLAT_ALIASES[toKey] ?? toKey);
-  if (from === -1 || to === -1) return 0;
-  return (to - from + 12) % 12;
+  return normalizePitchClass(pitchClassOf(toKey) - pitchClassOf(fromKey));
 }
 
 /** Split a glued word such as "Đôla" or "LaĐô3" into consecutive chords. */
@@ -288,7 +282,7 @@ function scanLine(line: string): Span[] {
         const piece = line.slice(span.start, span.end);
         const [, root, acc] = CHORD_RE.exec(piece)!;
         if (PLAIN_SOLFEGE.test(piece) || LOWER_WESTERN_ROOT.test(root)) {
-          weakPitches.add((rootToPc(root) + accidentalValue(acc) + 12) % 12);
+          weakPitches.add(normalizePitchClass(rootToPc(root) + accidentalValue(acc)));
         } else {
           strongWord = true;
           if (!LYRIC_EM.test(piece)) strongBare.push(span);
@@ -311,13 +305,22 @@ function scanLine(line: string): Span[] {
 }
 
 function pushTextTokens(tokens: Token[], segment: string) {
-  for (const part of segment.split(/([/\-|])/)) {
-    if (!part) continue;
-    tokens.push({ type: /^[/\-|]$/.test(part) ? "separator" : "text", value: part });
-  }
+  if (segment) tokens.push({ type: "text", value: segment });
 }
 
-function tokenize(text: string): Token[] {
+function transposeTokens(tokens: Token[], semitones: number, toKey: string, mode: KeyMode | null): Token[] {
+  const target = mode ? getKeySpelling(toKey, mode) : null;
+  const preferFlats = (target ?? getKeySpelling(toKey, "major")).prefersFlats;
+  const fallback = preferFlats ? FLAT_SCALE : CHROMATIC_SCALE;
+  const spell = (pc: number) => target?.notes.get(pc) ?? fallback[pc];
+  const docStyle = detectDocStyle(tokens.filter((token) => token.type === "note").map((token) => token.value));
+  return tokens.map((token) => token.type === "note"
+    ? { ...token, value: transposeChord(token.value, semitones, spell, docStyle) }
+    : token);
+}
+
+/** Split text into note and text tokens. Joining every token value reproduces the input. */
+export function parseTokens(text: string): Token[] {
   const spans: Span[] = [];
   let offset = 0;
   for (const line of text.split("\n")) {
@@ -328,35 +331,20 @@ function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let last = 0;
   for (const span of spans) {
-    if (span.start > last) pushTextTokens(tokens, text.slice(last, span.start));
-    const chord = text.slice(span.start, span.end);
-    tokens.push({ type: "note", value: chord });
+    pushTextTokens(tokens, text.slice(last, span.start));
+    tokens.push({ type: "note", value: text.slice(span.start, span.end) });
     last = span.end;
   }
-  if (last < text.length) pushTextTokens(tokens, text.slice(last));
+  pushTextTokens(tokens, text.slice(last));
   return tokens;
 }
 
-function transposeTokens(tokens: Token[], semitones: number, toKey: string, mode: KeyMode | null): Token[] {
-  const target = mode ? getKeySpelling(toKey, mode) : null;
-  const preferFlats = target?.prefersFlats ?? FLAT_TARGET_KEYS.has(FLAT_ALIASES[toKey] ?? toKey);
-  const fallback = preferFlats ? FLAT_NAMES : SHARP_NAMES;
-  const spell = (pc: number) => target?.notes.get(pc) ?? fallback[pc];
-  const docStyle = detectDocStyle(tokens.filter((token) => token.type === "note").map((token) => token.value));
-  return tokens.map((token) => token.type === "note"
-    ? { ...token, value: transposeChord(token.value, semitones, spell, docStyle) }
-    : token);
-}
-
 /**
- * Parse text into tokens for syntax highlighting.
- */
-export function parseTokens(text: string): Token[] {
-  return tokenize(text);
-}
-
-/**
- * Transpose all chords in a text from one key to another.
+ * Transpose every chord in `text` from `fromKey` to `toKey`.
+ *
+ * `mode` is the mode of the source key; the target keeps the same mode and uses it to spell notes
+ * (e.g. Eb major vs D# minor). `null` means no key-aware spelling: accidentals fall back to flats or
+ * sharps depending on the target key. Throws when either key name is invalid.
  */
 export function transposeText(text: string, fromKey: string, toKey: string, mode: KeyMode | null = null): string {
   const semitones = getSemitones(fromKey, toKey);
@@ -366,6 +354,11 @@ export function transposeText(text: string, fromKey: string, toKey: string, mode
     .join("");
 }
 
+/**
+ * Transpose already parsed tokens (see {@link parseTokens}). `mode` has the same meaning as in
+ * {@link transposeText}: the mode of the source key, `null` for no key-aware spelling. Throws when
+ * either key name is invalid.
+ */
 export function transposeParsedTokens(
   tokens: Token[],
   fromKey: string,
@@ -374,14 +367,4 @@ export function transposeParsedTokens(
 ): Token[] {
   const semitones = getSemitones(fromKey, toKey);
   return semitones === 0 ? tokens : transposeTokens(tokens, semitones, toKey, mode);
-}
-
-/** Transpose and parse in one step (convenience for highlighted output). */
-export function transposeAndParse(
-  text: string,
-  fromKey: string,
-  toKey: string,
-  mode: KeyMode | null = null,
-): Token[] {
-  return transposeParsedTokens(parseTokens(text), fromKey, toKey, mode);
 }

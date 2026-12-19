@@ -4,10 +4,15 @@ export const CHROMATIC_SCALE = [
   "F#", "G", "G#", "A", "A#", "B"
 ];
 
-// Flat aliases mapped to their sharp equivalents
-export const FLAT_ALIASES: Record<string, string> = {
-  "Db": "C#", "Eb": "D#", "Fb": "E", "Gb": "F#",
-  "Ab": "G#", "Bb": "A#", "Cb": "B"
+// The same pitch classes spelled with flats
+export const FLAT_SCALE = [
+  "C", "Db", "D", "Eb", "E", "F",
+  "Gb", "G", "Ab", "A", "Bb", "B"
+];
+
+// Pitch class of each natural note letter (C = 0)
+export const NATURAL_PITCHES: Readonly<Record<string, number>> = {
+  C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11,
 };
 
 // Human-readable labels for dropdowns (includes Vietnamese names)
@@ -15,12 +20,6 @@ export const KEY_DISPLAY_NAMES = [
   "C (Đô)", "C# / Db", "D (Rê)", "D# / Eb", "E (Mi)", "F (Fa)",
   "F# / Gb", "G (Sol)", "G# / Ab", "A (La)", "A# / Bb", "B (Si)"
 ];
-
-// Vietnamese → Western root mapping
-export const VIET_TO_WESTERN: Record<string, string> = {
-  "Đô": "C", "Rê": "D", "Mi": "E", "Fa": "F",
-  "Sol": "G", "La": "A", "Si": "B"
-};
 
 // Western → Vietnamese root mapping
 export const WESTERN_TO_VIET: Record<string, string> = {

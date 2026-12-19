@@ -21,6 +21,7 @@ interface ActionBarProps {
 
 export default function ActionBar({ status }: ActionBarProps) {
   const outputText = useConverterStore((s) => s.outputText);
+  const outputTokens = useConverterStore((s) => s.outputTokens);
   const fromMode = useConverterStore((s) => s.fromMode);
   const toKey = useConverterStore((s) => s.toKey);
   const [performing, setPerforming] = useState(false);
@@ -99,7 +100,7 @@ export default function ActionBar({ status }: ActionBarProps) {
           tabIndex={outputText ? 0 : undefined}
           className="max-h-[min(55vh,32rem)] overflow-auto rounded-lg p-2 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary lg:absolute lg:inset-0 lg:max-h-none lg:p-4"
         >
-          <SyntaxHighlighter text={outputText} />
+          <SyntaxHighlighter tokens={outputTokens} />
         </div>
       </div>
 
@@ -138,7 +139,7 @@ export default function ActionBar({ status }: ActionBarProps) {
         {performing && (
           <PerformanceMode
             title="Bản cảm âm của bạn"
-            text={outputText}
+            tokens={outputTokens}
             toneLabel={toneLabel}
             onClose={closePerformance}
           />

@@ -183,10 +183,15 @@ function metadataDetection(text: string): KeyDetection | null {
 }
 
 export function detectKey(text: string, parsed?: readonly Token[]): KeyDetection {
-  const metadata = metadataDetection(text);
-  if (metadata) return metadata;
+  return metadataDetection(text) ?? detectKeyFromEvents(parseEvents(text, parsed));
+}
 
-  const events = parseEvents(text, parsed);
+/** Detect the key of a plain note sequence, such as the pitches of a sheet. */
+export function detectKeyFromPitchClasses(pitchClasses: readonly number[]): KeyDetection {
+  return detectKeyFromEvents(pitchClasses.map((pitchClass) => ({ pitchClass, kind: "bare", hasBass: false })));
+}
+
+function detectKeyFromEvents(events: NoteEvent[]): KeyDetection {
   const qualityEvents = events.filter((event) => event.kind !== "bare");
   const source: KeyDetectionSource = qualityEvents.length >= 1 ? "chords" : events.filter((event) => !event.hasBass).length >= 3 ? "notes" : "insufficient";
   if (source === "insufficient") return { candidates: [], autoTonic: null, mode: null, source };

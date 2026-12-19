@@ -9,6 +9,7 @@ interface ConverterStore {
   inputText: string;
   inputTokens: Token[];
   outputText: string;
+  outputTokens: Token[];
   fromKey: string;
   fromMode: KeyMode | null;
   toKey: string;
@@ -25,8 +26,9 @@ interface ConverterStore {
 }
 
 // Recompute output whenever input or keys change
-function computeOutput(tokens: Token[], from: string, to: string, mode: KeyMode | null): string {
-  return transposeParsedTokens(tokens, from, to, mode).map((token) => token.value).join("");
+function computeOutput(tokens: Token[], from: string, to: string, mode: KeyMode | null) {
+  const outputTokens = transposeParsedTokens(tokens, from, to, mode);
+  return { outputTokens, outputText: outputTokens.map((token) => token.value).join("") };
 }
 
 function automaticSource(current: string, detection: ConverterStore["detection"]) {
@@ -41,7 +43,7 @@ function manualSource(state: ConverterStore, fromKey: string, fromMode: KeyMode 
     autoSource: false,
     fromKey,
     fromMode,
-    outputText: computeOutput(state.inputTokens, fromKey, state.toKey, fromMode),
+    ...computeOutput(state.inputTokens, fromKey, state.toKey, fromMode),
   };
 }
 
@@ -49,6 +51,7 @@ export const useConverterStore = create<ConverterStore>((set) => ({
   inputText: "",
   inputTokens: [],
   outputText: "",
+  outputTokens: [],
   fromKey: "C",
   fromMode: null,
   toKey: "G",
@@ -68,7 +71,7 @@ export const useConverterStore = create<ConverterStore>((set) => ({
         inputTokens,
         detection,
         ...source,
-        outputText: computeOutput(inputTokens, source.fromKey, state.toKey, source.fromMode),
+        ...computeOutput(inputTokens, source.fromKey, state.toKey, source.fromMode),
       };
     }),
 
@@ -88,14 +91,14 @@ export const useConverterStore = create<ConverterStore>((set) => ({
       return {
         autoSource: true,
         ...source,
-        outputText: computeOutput(state.inputTokens, source.fromKey, state.toKey, source.fromMode),
+        ...computeOutput(state.inputTokens, source.fromKey, state.toKey, source.fromMode),
       };
     }),
 
   setToKey: (key) =>
     set((state) => ({
       toKey: key,
-      outputText: computeOutput(state.inputTokens, state.fromKey, key, state.fromMode),
+      ...computeOutput(state.inputTokens, state.fromKey, key, state.fromMode),
     })),
 
   swapKeys: () =>
@@ -104,7 +107,7 @@ export const useConverterStore = create<ConverterStore>((set) => ({
       fromKey: state.toKey,
       fromMode: null,
       toKey: state.fromKey,
-      outputText: computeOutput(state.inputTokens, state.toKey, state.fromKey, null),
+      ...computeOutput(state.inputTokens, state.toKey, state.fromKey, null),
     })),
 
   clearAll: () =>
@@ -112,6 +115,7 @@ export const useConverterStore = create<ConverterStore>((set) => ({
       inputText: "",
       inputTokens: [],
       outputText: "",
+      outputTokens: [],
       detection: null,
       ...(state.autoSource ? { fromKey: "C", fromMode: null } : {}),
     })),

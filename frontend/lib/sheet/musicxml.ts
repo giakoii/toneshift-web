@@ -9,6 +9,7 @@ import type {
   SheetPitch,
   SheetScore,
   SheetStep,
+  SheetTimeSignature,
 } from "@/lib/sheet/types";
 
 const MAX_XML_BYTES = MAX_SHEET_FILE_BYTES;
@@ -37,7 +38,9 @@ interface ScoreBudget {
 
 interface PartState {
   divisions?: number;
-  meterBeats?: number;
+  timeSignature?: SheetTimeSignature | null;
+  pendingRepeatStart?: boolean;
+  ending?: number[];
   part: SheetPart;
 }
 
@@ -172,24 +175,83 @@ function parsePitch(element: Element, note: Element): SheetPitch {
   return pitch;
 }
 
-function readMeter(time: Element): number | undefined {
-  let total = 0;
+function readMeter(time: Element): SheetTimeSignature | null {
+  let totalBeats = 0;
+  let commonBeatType = 1;
   let beats = 0;
   for (const node of children(time)) {
-    if (node.localName === "senza-misura") return undefined;
+    if (node.localName === "senza-misura") return null;
     const value = node.textContent?.trim() ?? "";
     if (node.localName === "beats") {
-      if (beats || !/^\d+(?:\s*\+\s*\d+)*$/.test(value)) return undefined;
+      if (beats || !/^\d+(?:\s*\+\s*\d+)*$/.test(value)) return null;
       beats = value.split("+").reduce((sum, group) => sum + Number(group), 0);
-      if (!Number.isSafeInteger(beats) || beats <= 0) return undefined;
+      if (!Number.isSafeInteger(beats) || beats <= 0) return null;
     } else if (node.localName === "beat-type") {
       const beatType = Number(value);
-      if (!beats || !/^\d+$/.test(value) || !Number.isSafeInteger(beatType) || beatType <= 0) return undefined;
-      total += (beats * 4) / beatType;
+      if (!beats || !/^\d+$/.test(value) || !Number.isSafeInteger(beatType) || beatType <= 0) return null;
+      let left = commonBeatType;
+      let right = beatType;
+      while (right) [left, right] = [right, left % right];
+      const denominator = commonBeatType / left * beatType;
+      totalBeats = totalBeats * (denominator / commonBeatType) + beats * (denominator / beatType);
+      if (!Number.isSafeInteger(denominator) || !Number.isSafeInteger(totalBeats)) return null;
+      commonBeatType = denominator;
       beats = 0;
     }
   }
-  return !beats && total > 0 && total <= MAX_MEASURE_QUARTERS ? total : undefined;
+  return !beats && totalBeats > 0 && (totalBeats * 4) / commonBeatType <= MAX_MEASURE_QUARTERS
+    ? { beats: totalBeats, beatType: commonBeatType } : null;
+}
+
+function readEndingPasses(value: string): number[] {
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_NUMBER_LENGTH || !/^\d+(?:\s*,\s*\d+)*$/.test(trimmed)) return [];
+  const passes = trimmed.split(",").map(Number);
+  return passes.every((pass) => Number.isSafeInteger(pass) && pass >= 1 && pass <= 32)
+    ? [...new Set(passes)] : [];
+}
+
+function readBarline(node: Element, measure: SheetMeasure, previous: SheetMeasure | undefined, state: PartState) {
+  const location = node.getAttribute("location") || "right";
+  const repeat = child(node, "repeat");
+  const ending = child(node, "ending");
+  if (location !== "left" && location !== "right") {
+    if (repeat || ending) measure.structureWarning = true;
+    return;
+  }
+
+  const onLeft = location === "left";
+  if (repeat) {
+    const direction = repeat.getAttribute("direction");
+    if (direction === "forward") {
+      if (onLeft) measure.repeatStart = true;
+      else state.pendingRepeatStart = true;
+    } else if (direction === "backward") {
+      const timesValue = repeat.getAttribute("times");
+      const times = timesValue === null ? 2 : Number(timesValue);
+      const destination = onLeft ? previous : measure;
+      if (destination && Number.isSafeInteger(times) && times >= 1 && times <= 32) destination.repeatEnd = times;
+      else measure.structureWarning = true;
+    } else measure.structureWarning = true;
+  }
+
+  if (!ending) return;
+  const type = ending.getAttribute("type");
+  if (type === "start") {
+    const passes = readEndingPasses(ending.getAttribute("number") ?? "");
+    if (passes.length) {
+      state.ending = passes;
+      if (onLeft) measure.ending = passes;
+    } else measure.structureWarning = true;
+  } else if (type === "stop" || type === "discontinue") {
+    if (onLeft) delete measure.ending;
+    else if (!measure.ending) {
+      const passes = readEndingPasses(ending.getAttribute("number") ?? "");
+      if (passes.length) measure.ending = passes;
+      measure.structureWarning = true;
+    }
+    state.ending = undefined;
+  } else measure.structureWarning = true;
 }
 
 function readDuration(element: Element, state: PartState): number {
@@ -205,7 +267,7 @@ function readDuration(element: Element, state: PartState): number {
 function parseMeasureAt(element: Element, measure: SheetMeasure, state: PartState, budget: ScoreBudget) {
   let cursor = 0;
   let extent = 0;
-  let measureMeterBeats = state.meterBeats;
+  let timeSignature = state.timeSignature;
   let anchor: NoteAnchor | undefined;
   const appendEvent = (event: Omit<SheetEvent, "id">): SheetEvent => {
     extent = Math.max(extent, event.onset + event.duration);
@@ -227,8 +289,8 @@ function parseMeasureAt(element: Element, measure: SheetMeasure, state: PartStat
       const time = times.find((attribute) => !attribute.hasAttribute("number")) ??
         times.find((attribute) => attribute.getAttribute("number") === "1") ?? times[0];
       if (time) {
-        state.meterBeats = readMeter(time);
-        if (cursor <= TIMING_EPSILON) measureMeterBeats = state.meterBeats;
+        state.timeSignature = child(time, "senza-misura") ? null : readMeter(time) ?? undefined;
+        if (cursor <= TIMING_EPSILON) timeSignature = state.timeSignature;
       }
       for (const keyElement of attributes.filter((attribute) => attribute.localName === "key")) {
         const key = parseKey(keyElement);
@@ -253,6 +315,10 @@ function parseMeasureAt(element: Element, measure: SheetMeasure, state: PartStat
       continue;
     }
 
+    if (node.localName === "barline") {
+      readBarline(node, measure, state.part.measures.at(-2), state);
+      continue;
+    }
     if (node.localName !== "note") continue;
     if (++budget.notes > MAX_NOTES) throw new Error("Bản nhạc có quá nhiều nốt.");
     const grace = Boolean(child(node, "grace"));
@@ -284,7 +350,7 @@ function parseMeasureAt(element: Element, measure: SheetMeasure, state: PartStat
   }
 
   measure.events.sort((left, right) => left.onset - right.onset);
-  return { extent, measureMeterBeats };
+  return { extent, timeSignature };
 }
 
 function appendMeasure(source: Element, contents: Element | undefined, state: PartState, budget: ScoreBudget) {
@@ -292,16 +358,25 @@ function appendMeasure(source: Element, contents: Element | undefined, state: Pa
   const number = boundedText(source.getAttribute("number")?.trim() || String(state.part.measures.length + 1),
     "Số ô nhịp", MAX_NUMBER_LENGTH);
   const measure: SheetMeasure = { number, events: [] };
+  if (state.pendingRepeatStart) measure.repeatStart = true;
+  state.pendingRepeatStart = false;
+  if (state.ending) measure.ending = state.ending;
   state.part.measures.push(measure);
 
   try {
-    const { extent, measureMeterBeats } = contents ? parseMeasureAt(contents, measure, state, budget) :
-      { extent: 0, measureMeterBeats: state.meterBeats };
+    const { extent, timeSignature } = contents ? parseMeasureAt(contents, measure, state, budget) :
+      { extent: 0, timeSignature: state.timeSignature };
+    if (timeSignature) measure.timeSignature = timeSignature;
+    if (timeSignature === null) measure.isUnmetered = true;
+    const meterBeats = timeSignature ? timeSignature.beats * 4 / timeSignature.beatType : undefined;
     const isFirstWithNotes = state.part.measures.length === 1 &&
       measure.events.some((event) => event.duration > 0 && event.pitches.length > 0);
     const isPickup = extent > 0 && (source.getAttribute("implicit") === "yes" ||
       (!source.hasAttribute("implicit") && isFirstWithNotes));
-    const playbackBeats = isPickup ? extent : Math.max(extent, measureMeterBeats ?? 0);
+    if (isPickup && (source.getAttribute("implicit") === "yes" || (meterBeats !== undefined && extent < meterBeats))) {
+      measure.isPickup = true;
+    }
+    const playbackBeats = isPickup ? extent : Math.max(extent, meterBeats ?? 0);
     if (playbackBeats > 0) measure.playbackBeats = playbackBeats;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

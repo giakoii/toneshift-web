@@ -1,4 +1,4 @@
-import { matchesScanContent, MAX_SCAN_BYTES, readScanTitle, SCAN_TITLE_HEADER, type ScanContentType } from "@/lib/sheet/files";
+import { matchesScanContent, MAX_SCAN_BYTES, readScanMeter, readScanMeterScope, readScanTitle, SCAN_METER_HEADER, SCAN_METER_SCOPE_HEADER, SCAN_TITLE_HEADER, type ScanContentType } from "@/lib/sheet/files";
 
 export const runtime = "nodejs";
 export const maxDuration = 110;
@@ -123,11 +123,17 @@ export async function POST(request: Request): Promise<Response> {
     const result = await readLimitedBody(upstream.body);
     if (!result.byteLength) return errorResponse(422, WORKER_ERRORS[422]);
     const title = readScanTitle(upstream.headers.get(SCAN_TITLE_HEADER));
+    const meter = readScanMeter(upstream.headers.get(SCAN_METER_HEADER));
+    const meterScope = readScanMeterScope(upstream.headers.get(SCAN_METER_SCOPE_HEADER));
     return new Response(result, {
       headers: {
         "Content-Type": resultType,
         "Cache-Control": "no-store",
         ...(title && { [SCAN_TITLE_HEADER]: encodeURIComponent(title) }),
+        ...(meter && {
+          [SCAN_METER_HEADER]: String(meter.beats) + "/" + String(meter.beatType),
+          ...(meterScope && { [SCAN_METER_SCOPE_HEADER]: meterScope }),
+        }),
       },
     });
   } catch (error) {

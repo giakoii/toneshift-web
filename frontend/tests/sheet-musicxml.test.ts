@@ -247,3 +247,58 @@ test("rejects missing archive entries and oversized decompressed input", async (
   forged.setUint32(entry + 22, 100, true);
   await assert.rejects(readSheetScore(arrayBuffer(oversized)), /large.xml.*giới hạn dung lượng giải nén/i);
 });
+
+test("keeps repeat bounds, ending passes and inherited time signatures", () => {
+  const rest = "<note><rest/><duration>4</duration></note>";
+  const { parts: [{ measures }] } = parseMusicXml(`<score-partwise><part id="P1">
+    <measure number="0" implicit="yes">
+      <attributes><divisions>4</divisions><time><beats>2</beats><beat-type>4</beat-type></time></attributes>
+      ${rest}
+      <barline location="right"><repeat direction="forward"/></barline>
+    </measure>
+    <measure number="1">${rest}${rest}</measure>
+    <measure number="2"><barline location="left"><ending number="1, 2" type="start"/></barline>${rest}</measure>
+    <measure number="3">${rest}<barline><ending number="1, 2" type="stop"/><repeat direction="backward" times="3"/></barline></measure>
+    <measure number="4"><barline location="left"><ending number="3" type="start"/></barline>
+      <attributes><time><beats>2</beats><beat-type>4</beat-type><beats>3</beats><beat-type>8</beat-type></time></attributes>
+      ${rest}<barline><ending number="3" type="discontinue"/></barline>
+    </measure>
+    <measure number="5"><attributes><time><senza-misura/></time></attributes>${rest}</measure>
+  </part></score-partwise>`);
+  assert.deepEqual(measures.map(({ timeSignature }) => timeSignature),
+    [2, 2, 2, 2, 7, 0].map((beats) => beats ? { beats, beatType: beats === 7 ? 8 : 4 } : undefined));
+  assert.deepEqual(measures.map(({ ending }) => ending), [undefined, undefined, [1, 2], [1, 2], [3], undefined]);
+  assert.equal(measures[0].isPickup, true);
+  assert.equal(measures[0].playbackBeats, 1);
+  assert.equal(measures[1].repeatStart, true);
+  assert.equal(measures[3].repeatEnd, 3);
+  assert.equal(measures[5].isUnmetered, true);
+});
+
+test("keeps omitted repeat counts and exposes marks that need correction", () => {
+  const { parts: [{ measures }] } = parseMusicXml(`<score-partwise><part id="P1">
+    <measure number="1"><barline><repeat direction="backward"/></barline></measure>
+    <measure number="2"><barline location="middle"><repeat direction="forward"/></barline></measure>
+    <measure number="3"><barline><repeat direction="backward" times="10000"/></barline></measure>
+  </part></score-partwise>`);
+  assert.equal(measures[0].repeatEnd, 2);
+  assert.equal(measures[1].structureWarning, true);
+  assert.equal(measures[2].structureWarning, true);
+});
+
+test("reads repeat and ending barlines inside timewise parts", () => {
+  const { parts: [{ measures }] } = parseMusicXml(`<score-timewise>
+    <measure number="1"><part id="P1"><barline location="left"><repeat direction="forward"/></barline></part></measure>
+    <measure number="2"><part id="P1">
+      <barline location="left"><ending number="1" type="start"/></barline>
+      <barline><ending number="1" type="stop"/><repeat direction="backward"/></barline>
+    </part></measure>
+    <measure number="3"><part id="P1">
+      <barline location="left"><ending number="2" type="start"/></barline>
+      <barline><ending number="2" type="discontinue"/></barline>
+    </part></measure>
+  </score-timewise>`);
+  assert.deepEqual(measures.map(({ repeatStart, repeatEnd, ending }) => [repeatStart, repeatEnd, ending]), [
+    [true, undefined, undefined], [undefined, 2, [1]], [undefined, undefined, [2]],
+  ]);
+});

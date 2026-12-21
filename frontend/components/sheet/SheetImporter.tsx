@@ -3,7 +3,7 @@
 import { CircleAlert, FileMusic, FileUp, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { paperActionClass, primaryActionClass } from "@/components/converter/workbenchStyles";
-import { matchesScanContent, MAX_SCAN_BYTES, MAX_SHEET_FILE_BYTES, readScanTitle, SCAN_TITLE_HEADER, scanContentType } from "@/lib/sheet/files";
+import { matchesScanContent, MAX_SCAN_BYTES, MAX_SHEET_FILE_BYTES, readScanMeter, readScanMeterScope, readScanTitle, SCAN_METER_HEADER, SCAN_METER_SCOPE_HEADER, SCAN_TITLE_HEADER, scanContentType } from "@/lib/sheet/files";
 import type { SheetScore } from "@/lib/sheet/types";
 import type { ParserReply } from "./sheetReader.worker";
 import SheetWorkspace from "./SheetWorkspace";
@@ -126,6 +126,8 @@ export default function SheetImporter() {
     try {
       let bytes: ArrayBuffer;
       let titleSuggestion = "";
+      let scanMeter: ReturnType<typeof readScanMeter>;
+      let scanMeterScope: ReturnType<typeof readScanMeterScope>;
       if (contentType) {
         if (!scan) {
           const header = await file.slice(0, 8).arrayBuffer();
@@ -148,6 +150,9 @@ export default function SheetImporter() {
         }
         if (!response.ok) throw new Error(await getRecognitionError(response));
         titleSuggestion = readScanTitle(response.headers.get(SCAN_TITLE_HEADER));
+        scanMeter = readScanMeter(response.headers.get(SCAN_METER_HEADER));
+        scanMeterScope = readScanMeterScope(response.headers.get(SCAN_METER_SCOPE_HEADER)) ??
+          (contentType === "application/pdf" ? "page1" : "image");
         bytes = await response.arrayBuffer();
         if (active.current === controller) setJob({ name: file.name, stage: "reading" });
       } else {
@@ -155,7 +160,8 @@ export default function SheetImporter() {
       }
       if (active.current !== controller) return;
 
-      const score = await readSheetInWorker(bytes, controller.signal);
+      const parsed = await readSheetInWorker(bytes, controller.signal);
+      const score = scan ? { ...parsed, recognizedFromScan: true, ...(scanMeter && { scanMeter, scanMeterScope }) } : parsed;
       if (active.current !== controller) return;
       if (!contentType) titleSuggestion = score.title;
       setImported((previous) => ({ score, name: file.name, revision: (previous?.revision ?? 0) + 1, scan, titleSuggestion }));

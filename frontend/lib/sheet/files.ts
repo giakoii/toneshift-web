@@ -1,6 +1,10 @@
+import type { SheetMeterScope, SheetTimeSignature } from "./types";
+
 export const MAX_SCAN_BYTES = 4 * 1024 * 1024;
 export const MAX_SHEET_FILE_BYTES = 8 * 1024 * 1024;
 export const MAX_SHEET_TITLE_LENGTH = 120;
+export const SCAN_METER_HEADER = "X-Sheet-Meter";
+export const SCAN_METER_SCOPE_HEADER = "X-Sheet-Meter-Scope";
 export const SCAN_TITLE_HEADER = "X-Sheet-Title";
 
 export type ScanContentType = "application/pdf" | "image/png" | "image/jpeg";
@@ -22,6 +26,16 @@ export function scanContentType(fileName: string): ScanContentType | null {
 export function matchesScanContent(buffer: ArrayBuffer, type: ScanContentType): boolean {
   const bytes = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 8));
   return SCAN_SIGNATURES[type].every((byte, offset) => bytes[offset] === byte);
+}
+
+export function readScanMeterScope(header: string | null): SheetMeterScope | undefined {
+  return header === "image" || header === "page1" || header === "score" ? header : undefined;
+}
+
+export function readScanMeter(header: string | null): SheetTimeSignature | undefined {
+  const match = /^(\d{1,2})\/(1|2|4|8|16|32)$/.exec(header ?? "");
+  const beats = Number(match?.[1]);
+  return match && beats >= 1 && beats <= 24 ? { beats, beatType: Number(match[2]) } : undefined;
 }
 
 export function readScanTitle(header: string | null): string {

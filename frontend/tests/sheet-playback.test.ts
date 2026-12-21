@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { startMeasurePlayback, startScorePlayback } from "@/lib/sheet/playback";
+import { prepareScorePlaybackWorklet, startMeasurePlayback, startScorePlayback } from "@/lib/sheet/playback";
+import { buildPerformanceTimeline } from "@/lib/sheet/performance-timeline";
 import type { SheetEvent, SheetMeasure, SheetPitch } from "@/lib/sheet/types";
 
 class FakeParam {
@@ -32,6 +33,81 @@ class FakeContext {
 }
 const note = (id: string, onset: number, duration: number, step: "C" | "D" | "E" | "F" | "G" | "A" | "B", octave = 4): SheetEvent => ({
   id, staff: "1", voice: "1", onset, duration, pitches: [{ step, alter: 0, octave }],
+});
+
+test("expands a repeat with first and second endings into listener order", () => {
+  const measures = [
+    { number: "1", repeatStart: true, events: [note("a", 0, 1, "C")], playbackBeats: 1 },
+    { number: "2", ending: [1], repeatEnd: 2, events: [note("b", 0, 1, "D")], playbackBeats: 1 },
+    { number: "3", ending: [2], events: [note("c", 0, 1, "E")], playbackBeats: 1 },
+  ];
+  const timeline = buildPerformanceTimeline(measures);
+  assert.deepEqual(timeline.measures.map(({ measureIndex, pass }) => [measureIndex, pass]), [
+    [0, 1], [1, 1], [0, 2], [2, 2],
+  ]);
+  assert.deepEqual(timeline.events.map(({ event, startBeat }) => [event.id, startBeat]), [
+    ["a", 0], ["b", 1], ["a", 2], ["c", 3],
+  ]);
+  assert.equal(timeline.totalBeats, 4);
+});
+
+test("supports disjoint repeats, implicit starts and a single-pass repeat", () => {
+  const measures = [
+    { number: "1", events: [note("a", 0, 1, "C")], playbackBeats: 1 },
+    { number: "2", repeatEnd: 2, events: [note("b", 0, 1, "D")], playbackBeats: 1 },
+    { number: "3", repeatStart: true, events: [note("c", 0, 1, "E")], playbackBeats: 1 },
+    { number: "4", repeatEnd: 1, events: [note("d", 0, 1, "F")], playbackBeats: 1 },
+  ];
+  const timeline = buildPerformanceTimeline(measures);
+  assert.deepEqual(timeline.measures.map(({ measureIndex, pass }) => [measureIndex, pass]), [
+    [0, 1], [1, 1], [0, 2], [1, 2], [2, 1], [3, 1],
+  ]);
+});
+
+test("continues through each alternate ending when a section repeats more than twice", () => {
+  const measures = [
+    { number: "1", repeatStart: true, events: [note("a", 0, 1, "C")], playbackBeats: 1 },
+    { number: "2", ending: [1], repeatEnd: 3, events: [note("b", 0, 1, "D")], playbackBeats: 1 },
+    { number: "3", ending: [2], events: [note("c", 0, 1, "E")], playbackBeats: 1 },
+    { number: "4", ending: [3], events: [note("d", 0, 1, "F")], playbackBeats: 1 },
+  ];
+  const timeline = buildPerformanceTimeline(measures);
+  assert.deepEqual(timeline.measures.map(({ measureIndex, pass }) => [measureIndex, pass]), [
+    [0, 1], [1, 1], [0, 2], [2, 2], [0, 3], [3, 3],
+  ]);
+});
+
+test("expands properly nested repeats without replaying an outer ending on an inner pass", () => {
+  const measures = [
+    { number: "1", repeatStart: true, events: [note("a", 0, 1, "C")], playbackBeats: 1 },
+    { number: "2", repeatStart: true, events: [note("b", 0, 1, "D")], playbackBeats: 1 },
+    { number: "3", repeatEnd: 2, events: [note("c", 0, 1, "E")], playbackBeats: 1 },
+    { number: "4", ending: [2], repeatEnd: 2, events: [note("d", 0, 1, "F")], playbackBeats: 1 },
+  ];
+  const timeline = buildPerformanceTimeline(measures);
+  assert.deepEqual(timeline.measures.map(({ measureIndex, pass }) => [measureIndex, pass]), [
+    [0, 1], [1, 1], [2, 1], [1, 2], [2, 2],
+    [0, 2], [1, 1], [2, 1], [1, 2], [2, 2], [3, 2],
+  ]);
+});
+
+test("reports the measure that opened an unclosed repeat", () => {
+  assert.throws(() => buildPerformanceTimeline([
+    { number: "1", events: [] },
+    { number: "2", repeatStart: true, events: [] },
+  ]), /ô 2 thiếu điểm kết thúc/);
+});
+
+test("queues a complete medium score before the first bar starts", () => {
+  const context = new FakeContext();
+  const playback = startScorePlayback(context as unknown as AudioContext, Array.from({ length: 5 }, (_, index) => ({
+    number: String(index + 1),
+    events: [note(String(index), 0, 1, "C")],
+    playbackBeats: 1,
+  })), 60);
+  assert.equal(context.oscillators.length, 5);
+  assert.deepEqual(context.oscillators.map(({ starts }) => starts[0]), [10.1, 11.1, 12.1, 13.1, 14.1]);
+  playback.stop();
 });
 
 test("schedules beats, preserves rests, and tracks active pitched events", () => {
@@ -102,7 +178,7 @@ test("keeps score timing across leading silence, an empty measure and trailing s
       playbackBeats: 4,
     },
     { number: "3", events: [], playbackBeats: 2 },
-  ], 60);
+  ], 60, undefined, { streaming: true });
 
   assert.equal(context.oscillators.length, 1);
   assert.equal(Math.round(context.oscillators[0].frequency.value), 262);
@@ -136,7 +212,7 @@ test("uses legacy event durations at the BPM and transposes each measure without
   const playback = startScorePlayback(context as unknown as AudioContext, [
     { number: "1", events: [note("a", 0, 1, "C")] },
     { number: "2", events: [note("b", 0, 0.5, "B")] },
-  ], 120, { from: "C", to: "D", mode: "major", direction: "up" });
+  ], 120, { from: "C", to: "D", mode: "major", direction: "up" }, { streaming: true });
   assert.equal(Math.round(context.oscillators[0].frequency.value), 294);
   context.currentTime = 10.54;
   t.mock.timers.tick(540);
@@ -156,7 +232,7 @@ test("keeps the next bar on the beat when the browser timer runs late", (t) => {
     { number: "1", events: [note("a", 0, 1, "C")] },
     { number: "2", events: [note("b", 0, 1, "E")] },
     { number: "3", events: [note("c", 0, 1, "G")] },
-  ], 120);
+  ], 120, undefined, { streaming: true });
   try {
     assert.equal(context.oscillators.length, 2);
     context.currentTime = 10.2;
@@ -185,7 +261,7 @@ test("sustains tied notes across measures while advancing their individual highl
     { number: "1", events: [tied("a", "start")] },
     { number: "2", events: [tied("b", "continue")] },
     { number: "3", events: [tied("c", "stop"), { ...tied("other-voice", "stop"), voice: "2" }] },
-  ], 60);
+  ], 60, undefined, { streaming: true });
 
   assert.equal(context.oscillators.length, 1);
   assert.equal(context.oscillators[0].stops[0], 13.1);
@@ -206,7 +282,7 @@ test("displays a measure as its leading grace plays while keeping the principal 
   const playback = startScorePlayback(context as unknown as AudioContext, [
     { number: "1", events: [note("a", 0, 1, "C")] },
     { number: "2", events: [note("grace", 0, 0, "E"), note("b", 0, 1, "F")] },
-  ], 60);
+  ], 60, undefined, { streaming: true });
   context.currentTime = 10.98;
   t.mock.timers.tick(980);
   assert.equal(playback.getMeasureIndex(), 0);
@@ -227,7 +303,7 @@ test("queues voices only near playback, releases ended voices and cancels future
     number: String(i + 1),
     events: [note(String(i), 0, 1, "C")],
   }));
-  const playback = startScorePlayback(context as unknown as AudioContext, measures, 60);
+  const playback = startScorePlayback(context as unknown as AudioContext, measures, 60, undefined, { streaming: true });
   assert.equal(context.oscillators.length, 1);
   context.currentTime = 11.05;
   t.mock.timers.tick(1050);
@@ -259,7 +335,7 @@ test("reports a later audio scheduling failure and stops the playing voices", (t
   const playback = startScorePlayback(context as unknown as AudioContext, [
     { number: "1", events: [note("a", 0, 1, "C")] },
     { number: "2", events: [note("b", 0, 1, "E")] },
-  ], 60);
+  ], 60, undefined, { streaming: true });
   assert.equal(playback.getError(), null);
   context.currentTime = 11.05;
   t.mock.timers.tick(1050);
@@ -286,4 +362,34 @@ test("tracks eventless scores and rejects excessive simultaneous voices before c
   const events = Array.from({ length: 513 }, (_, i) => note(String(i), 0, 1, "C"));
   assert.throws(() => startScorePlayback(context as unknown as AudioContext, [{ number: "1", events }], 60), RangeError);
   assert.equal(context.oscillators.length, 0);
+});
+
+test("plays every bar in an alternative ending and rejects an orphan ending", () => {
+  const measure = (number: string, fields = {}) => ({ number, events: [], ...fields });
+  const timeline = buildPerformanceTimeline([
+    measure("1", { repeatStart: true }),
+    measure("2", { ending: [1], repeatEnd: 3 }),
+    measure("3", { ending: [2] }), measure("4", { ending: [2] }),
+    measure("5", { ending: [3] }), measure("6", { ending: [3] }),
+    measure("7"),
+  ]);
+  assert.deepEqual(timeline.measures.map(({ measureIndex }) => measureIndex + 1), [1, 2, 1, 3, 4, 1, 5, 6, 7]);
+  assert.throws(() => buildPerformanceTimeline([measure("1", { ending: [2] })]), /không khớp đoạn lặp/);
+});
+
+test("retries a worklet module load after a transient failure", async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "AudioWorkletNode");
+  Object.defineProperty(globalThis, "AudioWorkletNode", { value: class {}, configurable: true });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "AudioWorkletNode", original);
+    else Reflect.deleteProperty(globalThis, "AudioWorkletNode");
+  });
+  let loads = 0;
+  const context = { audioWorklet: { async addModule() {
+    if (++loads === 1) throw new Error("temporary outage");
+  } } } as unknown as AudioContext;
+  assert.equal(await prepareScorePlaybackWorklet(context), false);
+  assert.equal(await prepareScorePlaybackWorklet(context), true);
+  assert.equal(await prepareScorePlaybackWorklet(context), true);
+  assert.equal(loads, 2);
 });

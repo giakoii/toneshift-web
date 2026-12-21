@@ -19,3 +19,19 @@ export async function prepareImage(data) {
     if (format === 'jpeg') image.jpeg({ quality: 95 });
     return image.toBuffer();
 }
+
+// A second, sharpened pass is used only to suggest a missing meter.
+// The original MusicXML remains the score returned to the browser.
+export async function prepareMeterImage(data) {
+    const { width, height } = await sharp(data).metadata();
+    if (!width || !height) throw new Error('Unable to read image dimensions.');
+    const scale = Math.min(2, MAX_WIDTH / width, MAX_HEIGHT / height);
+    const image = sharp(data, { limitInputPixels: MAX_WIDTH * MAX_HEIGHT })
+        .autoOrient()
+        .flatten({ background: '#ffffff' })
+        .resize({ width: Math.max(1, Math.floor(width * Math.max(1, scale))), kernel: 'lanczos3' })
+        .greyscale()
+        .normalize()
+        .sharpen({ sigma: 1.2 });
+    return image.png().toBuffer();
+}

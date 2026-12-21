@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import test from "node:test";
 import { POST } from "@/app/api/sheet/recognize/route";
-import { MAX_SCAN_BYTES, readScanTitle, SCAN_TITLE_HEADER } from "@/lib/sheet/files";
+import { MAX_SCAN_BYTES, readScanMeter, readScanTitle, SCAN_METER_HEADER, SCAN_METER_SCOPE_HEADER, SCAN_TITLE_HEADER } from "@/lib/sheet/files";
 
 const pdf = new TextEncoder().encode("%PDF-1.7 fixture");
 const request = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/sheet/recognize", {
@@ -19,6 +19,7 @@ test("forwards safe binary uploads with server credentials and returns bounded M
   let workerStatus = 200;
   let workerType = "application/vnd.recordare.musicxml+xml; charset=utf-8";
   let workerTitle = encodeURIComponent("Thuyền Hoa");
+  let workerMeter = "2/4";
   let workerBytes: string | Buffer = expectedResult;
   const received: { url: string | undefined; token: string | undefined; data: Buffer }[] = [];
 
@@ -29,6 +30,7 @@ test("forwards safe binary uploads with server credentials and returns bounded M
     outgoing.writeHead(workerStatus, {
       "Content-Type": workerType,
       ...(workerTitle && { [SCAN_TITLE_HEADER]: workerTitle }),
+      ...(workerMeter && { [SCAN_METER_HEADER]: workerMeter, [SCAN_METER_SCOPE_HEADER]: "page1" }),
     }).end(workerBytes);
   });
   server.listen(0, "127.0.0.1");
@@ -56,6 +58,9 @@ test("forwards safe binary uploads with server credentials and returns bounded M
     assert.equal(result.headers.get("Content-Type"), "application/vnd.recordare.musicxml+xml");
     assert.equal(result.headers.get("Cache-Control"), "no-store");
     assert.equal(readScanTitle(result.headers.get(SCAN_TITLE_HEADER)), "Thuyền Hoa");
+    assert.deepEqual(readScanMeter(result.headers.get(SCAN_METER_HEADER)), { beats: 2, beatType: 4 });
+    assert.equal(result.headers.get(SCAN_METER_SCOPE_HEADER), "page1");
+    workerMeter = "900/3";
     assert.equal(await result.text(), expectedResult);
     assert.deepEqual(received[0], {
       url: "/recognize", token: "Bearer fixture-token", data: Buffer.from(pdf),
@@ -66,6 +71,7 @@ test("forwards safe binary uploads with server credentials and returns bounded M
       const withoutTitle = await POST(request(pdf));
       assert.equal(withoutTitle.status, 200);
       assert.equal(withoutTitle.headers.get(SCAN_TITLE_HEADER), null);
+      assert.equal(withoutTitle.headers.get(SCAN_METER_HEADER), null);
       assert.equal(await withoutTitle.text(), expectedResult);
     }
 

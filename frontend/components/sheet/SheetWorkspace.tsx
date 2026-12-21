@@ -1,13 +1,14 @@
 import { ArrowRight, Clipboard, Download, Music2, Play, SlidersHorizontal, Square } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { paperActionClass, primaryActionClass } from "@/components/converter/workbenchStyles";
 import type { KeyMode } from "@/lib/key-spelling";
 import { MAX_SHEET_TITLE_LENGTH } from "@/lib/sheet/files";
 import { createOutput, keyOptions, makeDownloadName, sanitizeFileStem, specificKeyLabel, type OutputMode } from "@/lib/sheet/output";
 import { DEFAULT_PLAYBACK_BPM, MAX_PLAYBACK_BPM, MIN_PLAYBACK_BPM } from "@/lib/sheet/playback";
 import { createSheetTransposer, detectSheetKey, formatSheetPitch } from "@/lib/sheet/transpose";
+import { applySheetEventEdit, applySheetMeterHint, splitSheetMeasure, updateSheetMeasureStructure, type SheetEventEdit, type SheetMeasureStructureEdit } from "@/lib/sheet/edits";
 import type { SheetNotation, SheetTransposition } from "@/lib/sheet/transpose";
-import type { SheetPitch, SheetScore } from "@/lib/sheet/types";
+import type { SheetMeasure, SheetScore } from "@/lib/sheet/types";
 import SheetReview from "./SheetReview";
 import { useSheetPlayback, type SheetPlaybackMode, type SheetPlaybackScope } from "./useSheetPlayback";
 
@@ -36,7 +37,8 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
   const [staff, setStaff] = useState("");
   const [voice, setVoice] = useState("");
   const [measureIndex, setMeasureIndex] = useState(0);
-  const [edits, setEdits] = useState<Map<number, Map<string, SheetPitch[]>>>(() => new Map());
+  const [editedParts, setEditedParts] = useState<Map<number, SheetMeasure[]>>(() => new Map());
+  const [editError, setEditError] = useState("");
   const [outputMode, setOutputMode] = useState<OutputMode>("original");
   const [manual, setManual] = useState<Source | null>(null);
   const [destination, setDestination] = useState("");
@@ -47,26 +49,18 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
   const [conversionError, setConversionError] = useState("");
   const [title, setTitle] = useState(() => titleSuggestion.slice(0, MAX_SHEET_TITLE_LENGTH).replace(/\p{Cs}$/u, ""));
   const [tempo, setTempo] = useState(DEFAULT_PLAYBACK_BPM);
-  const [playbackScope, setPlaybackScope] = useState<SheetPlaybackScope>("measure");
+  const [playbackScope, setPlaybackScope] = useState<SheetPlaybackScope>("score");
+  const [playbackPass, setPlaybackPass] = useState<number | null>(null);
+  const lastPlaybackPosition = useRef("");
   const outputRef = useRef<HTMLTextAreaElement>(null);
   const downloadDialog = useRef<HTMLDialogElement>(null);
   const playback = useSheetPlayback();
 
   const part = useMemo(() => {
     const original = score.parts[partIndex];
-    const changed = edits.get(partIndex);
-    if (!original || !changed?.size) return original;
-    return {
-      ...original,
-      measures: original.measures.map((measure) => ({
-        ...measure,
-        events: measure.events.map((event) => {
-          const pitches = changed.get(event.id);
-          return pitches ? { ...event, pitches } : event;
-        }),
-      })),
-    };
-  }, [edits, partIndex, score.parts]);
+    if (!original) return original;
+    return { ...original, measures: editedParts.get(partIndex) ?? original.measures };
+  }, [editedParts, partIndex, score.parts]);
 
   const allEvents = useMemo(() => part?.measures.flatMap(({ events }) => events) ?? [], [part]);
   const staffs = [...new Set(allEvents.map((event) => event.staff))];
@@ -83,6 +77,8 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
     ? detectSheetKey(part, { staff: staff || undefined, voice: voice || undefined })
     : null, [outputMode, part, staff, voice]);
   const source = manual ?? { tonic: detected?.tonic ?? "", mode: detected?.mode ?? null };
+  const hasRepeatMarks = useMemo(() => part?.measures.some(({ repeatStart, repeatEnd, ending }) =>
+    repeatStart || repeatEnd !== undefined || ending?.length), [part]);
   const hasEvents = filtered?.measures.some(({ events }) => events.length);
   const currentMeasure = filtered?.measures[measureIndex];
   const canListen = playbackScope === "score"
@@ -106,6 +102,7 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
 
   function changeOutputMode(mode: OutputMode) {
     playback.stop();
+    resetPlaybackPosition();
     setOutputMode(mode);
     setCopyStatus("");
     setConversionError("");
@@ -113,17 +110,25 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
 
   function invalidateResult() {
     playback.stop();
+    resetPlaybackPosition();
     setResult(null);
     setCopyStatus("");
     setConversionError("");
+  }
+
+  function resetPlaybackPosition() {
+    lastPlaybackPosition.current = "";
+    setPlaybackPass(null);
   }
 
   function listen(mode: SheetPlaybackMode) {
     if (!filtered || !canListen || (mode === "transpose" && !result)) return;
     if (playback.mode === mode) {
       playback.stop();
+      resetPlaybackPosition();
       return;
     }
+    resetPlaybackPosition();
     void playback.play({
       mode,
       scope: playbackScope,
@@ -132,8 +137,39 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
       bpm: tempo,
       transposition: mode === "transpose" ? result?.transposition : undefined,
       onMeasureChange: setMeasureIndex,
+      onPlaybackPosition: updatePlaybackPosition,
     });
   }
+
+  function previewAround(index: number) {
+    if (!filtered) return;
+    const start = Math.max(0, index - 1);
+    const preview = filtered.measures.slice(start, Math.min(filtered.measures.length, index + 2)).map((measure) => ({
+      ...measure,
+      repeatStart: false,
+      repeatEnd: undefined,
+      ending: undefined,
+    }));
+    if (!preview.some((measure) => measure.events.some((event) => event.pitches.length))) return;
+    resetPlaybackPosition();
+    void playback.play({
+      mode: "original",
+      scope: "score",
+      measures: preview,
+      // The preview array is a local score; map its local indices back below.
+      measureIndex: 0,
+      bpm: tempo,
+      onMeasureChange: (next) => setMeasureIndex(start + next),
+      onPlaybackPosition: updatePlaybackPosition,
+    });
+  }
+
+  const updatePlaybackPosition = useCallback((position: { measureIndex: number; occurrenceIndex: number; pass: number }) => {
+    const key = `${position.occurrenceIndex}:${position.pass}`;
+    if (lastPlaybackPosition.current === key) return;
+    lastPlaybackPosition.current = key;
+    setPlaybackPass(position.pass);
+  }, []);
 
   async function copyOutput() {
     try {
@@ -153,6 +189,56 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
   function downloadWithName(name: string) {
     downloadDialog.current?.close();
     downloadText(output, name);
+  }
+
+  function commitEditedMeasures(nextMeasures: SheetMeasure[]) {
+    setEditedParts((previous) => {
+      const next = new Map(previous);
+      next.set(partIndex, nextMeasures);
+      return next;
+    });
+    setEditError("");
+    invalidateResult();
+  }
+
+  function editEvent(measureAt: number, eventId: string, edit: SheetEventEdit) {
+    if (!part?.measures[measureAt]?.events.some((event) => event.id === eventId)) {
+      setEditError("Không tìm thấy nốt trong ô nhịp đang chọn.");
+      return;
+    }
+    try {
+      commitEditedMeasures(applySheetEventEdit(part.measures, eventId, edit));
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "Không thể áp dụng chỉnh sửa.");
+    }
+  }
+
+  function editStructure(request: { measureIndex: number; edit: SheetMeasureStructureEdit }) {
+    if (!part) return;
+    try {
+      commitEditedMeasures(updateSheetMeasureStructure(part.measures, request.measureIndex, request.edit));
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "Không thể cập nhật cấu trúc ô nhịp.");
+    }
+  }
+
+  function applyMeterHint() {
+    if (!part || !score.scanMeter) return;
+    try {
+      const next = applySheetMeterHint(part.measures, score.scanMeter);
+      if (next.some((measure, index) => measure !== part.measures[index])) commitEditedMeasures(next);
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "Không thể áp dụng số chỉ nhịp gợi ý.");
+    }
+  }
+
+  function splitMeasure(request: { measureIndex: number; eventId: string }) {
+    if (!part) return;
+    try {
+      commitEditedMeasures(splitSheetMeasure(part.measures, request.measureIndex, request.eventId));
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "Không thể tách ô nhịp.");
+    }
   }
 
   if (!part || !filtered) return <p role="alert" className="text-sm/6 text-danger">Tệp này không chứa phần nhạc để chỉnh sửa.</p>;
@@ -347,8 +433,13 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
           </div>
         </div>
         <p className="text-xs/5 text-muted-foreground">Chọn một nốt hoặc dấu lặng để sửa trong ô nhịp hiện tại.</p>
+        {score.recognizedFromScan && !hasRepeatMarks && (
+          <p className="text-xs/5 text-muted-foreground">Chưa tìm thấy dấu lặp trong bản nhận dạng. Nếu bản in có lặp, hãy đặt mốc đầu và cuối đoạn lặp.</p>
+        )}
         <SheetReview
-          key={JSON.stringify([partIndex, staff, voice])}
+          key={JSON.stringify([partIndex, staff, voice, measureIndex, score.scanMeter, score.scanMeterScope, currentMeasure?.number,
+            currentMeasure?.timeSignature, currentMeasure?.isUnmetered, currentMeasure?.repeatStart, currentMeasure?.repeatEnd,
+            currentMeasure?.ending])}
           measures={filtered.measures}
           measureIndex={measureIndex}
           activeEventIds={playback.activeEventIds}
@@ -358,6 +449,7 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
                 <label htmlFor="sheet-playback-scope">Phạm vi phát</label>
                 <select id="sheet-playback-scope" className={selectClass} value={playbackScope} onChange={(event) => {
                   playback.stop();
+                  resetPlaybackPosition();
                   setPlaybackScope(event.currentTarget.value as SheetPlaybackScope);
                 }}>
                   <option value="measure">Ô đang chọn</option>
@@ -371,7 +463,10 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
                 <button type="button" className={paperActionClass} disabled={!canListen || !result} aria-pressed={playback.mode === "transpose"} onClick={() => listen("transpose")}>
                   <Play size={16} aria-hidden="true" /> Nghe nốt đã đổi tone
                 </button>
-                <button type="button" className={paperActionClass} disabled={!playback.mode} onClick={playback.stop}>
+                <button type="button" className={paperActionClass} disabled={!playback.mode} onClick={() => {
+                  playback.stop();
+                  resetPlaybackPosition();
+                }}>
                   <Square size={15} aria-hidden="true" /> Dừng
                 </button>
               </div>
@@ -381,6 +476,7 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
                   aria-valuetext={String(tempo) + " BPM"} className="min-w-0 flex-1 accent-primary"
                   onChange={(event) => {
                     playback.stop();
+                    resetPlaybackPosition();
                     setTempo(event.currentTarget.valueAsNumber);
                   }} />
                 <span className="w-16 text-right text-sm tabular-nums">{tempo} BPM</span>
@@ -389,7 +485,7 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
               {playback.mode && (
                 <div className="flex min-h-5 items-baseline justify-between gap-3">
                   <p role="status" className="text-xs/5 text-muted-foreground">
-                    {playback.mode === "original" ? "Đang nghe nốt gốc" : "Đang nghe nốt đã đổi tone"}
+                    {playback.mode === "original" ? "Đang nghe nốt gốc" : "Đang nghe nốt đã đổi tone"}{playbackPass !== null ? ` · Lượt ${playbackPass}` : ""}
                   </p>
                   <span className="text-right font-mono text-sm font-semibold">{soundingPitches}</span>
                 </div>
@@ -397,21 +493,20 @@ export default function SheetWorkspace({ score, fileName, titleSuggestion }: { s
               {playback.error && <p role="alert" className="text-xs/5 text-danger">{playback.error}</p>}
             </div>
           )}
+          meterHint={score.scanMeter}
+          meterHintScope={score.scanMeterScope}
+          onApplyMeterHint={score.scanMeterScope === "page1" ? undefined : applyMeterHint}
+          onPreviewAround={previewAround}
+          onSplitMeasure={splitMeasure}
           onMeasure={(index) => {
             playback.stop();
+            resetPlaybackPosition();
             setMeasureIndex(index);
           }}
-          onEdit={(eventId, pitches) => {
-            setEdits((previous) => {
-              const next = new Map(previous);
-              const changedPart = new Map(next.get(partIndex));
-              changedPart.set(eventId, pitches);
-              next.set(partIndex, changedPart);
-              return next;
-            });
-            invalidateResult();
-          }}
+          onEdit={editEvent}
+          onStructureEdit={editStructure}
         />
+        {editError && <p role="alert" className="text-sm/6 text-danger">{editError}</p>}
       </section>
       <dialog ref={downloadDialog} aria-labelledby="sheet-download-title" className="fixed inset-0 m-auto max-h-[calc(100%-2rem)] w-[min(32rem,calc(100%-2rem))] overflow-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl backdrop:bg-black/40 lg:p-6">
         <form method="dialog" className="grid gap-4">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { startMeasurePlayback, startScorePlayback } from "@/lib/sheet/playback";
+import { needsScorePlaybackWorklet, prepareScorePlaybackWorklet, startMeasurePlayback, startScorePlayback } from "@/lib/sheet/playback";
+import { buildPerformanceTimeline } from "@/lib/sheet/performance-timeline";
 import type { SheetTransposition } from "@/lib/sheet/transpose";
 import type { SheetMeasure } from "@/lib/sheet/types";
 
@@ -14,6 +15,7 @@ type PlaybackOptions = {
   bpm: number;
   transposition?: SheetTransposition;
   onMeasureChange: (index: number) => void;
+  onPlaybackPosition?: (position: { measureIndex: number; occurrenceIndex: number; pass: number }) => void;
 };
 
 const noActiveEvents: ReadonlySet<string> = new Set();
@@ -49,7 +51,16 @@ export function useSheetPlayback() {
     if (audio && audio.state !== "closed") void audio.close().catch(() => {});
   }, [clearSession]);
 
-  async function play({ mode: nextMode, scope, measures, measureIndex, bpm, transposition, onMeasureChange }: PlaybackOptions) {
+  async function play({
+    mode: nextMode,
+    scope,
+    measures,
+    measureIndex,
+    bpm,
+    transposition,
+    onMeasureChange,
+    onPlaybackPosition,
+  }: PlaybackOptions) {
     stop();
     const currentGeneration = generation.current;
     setMode(nextMode);
@@ -69,11 +80,17 @@ export function useSheetPlayback() {
       await audio.resume();
       if (currentGeneration !== generation.current) return;
 
-      const scorePlayback = scope === "score" ? startScorePlayback(audio, measures, bpm, transposition) : null;
+      const timeline = scope === "score" ? buildPerformanceTimeline(measures) : undefined;
+      const useWorklet = Boolean(timeline && needsScorePlaybackWorklet(timeline) && await prepareScorePlaybackWorklet(audio));
+      if (currentGeneration !== generation.current) return;
+      const scorePlayback = scope === "score"
+        ? startScorePlayback(audio, measures, bpm, transposition, { useWorklet, timeline })
+        : null;
       const playback = scorePlayback ?? startMeasurePlayback(audio, measures[measureIndex].events, bpm, transposition);
       session.current = playback;
       let highlighted = noActiveEvents;
       let shownMeasure = initialMeasure;
+      let shownOccurrence = -1;
 
       function updateHighlight() {
         const failure = scorePlayback?.getError();
@@ -81,7 +98,12 @@ export function useSheetPlayback() {
           showError(failure);
           return;
         }
-        const actualMeasure = scorePlayback?.getMeasureIndex() ?? measureIndex;
+        const position = scorePlayback?.getPlaybackPosition();
+        const actualMeasure = position?.measureIndex ?? measureIndex;
+        if (position && position.occurrenceIndex !== shownOccurrence) {
+          shownOccurrence = position.occurrenceIndex;
+          onPlaybackPosition?.(position);
+        }
         if (actualMeasure !== shownMeasure) {
           shownMeasure = actualMeasure;
           onMeasureChange(actualMeasure);

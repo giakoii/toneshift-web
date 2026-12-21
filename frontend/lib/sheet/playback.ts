@@ -1,5 +1,6 @@
 import { NATURAL_PITCHES } from "@/constants/musical-keys";
 import type { SheetEvent, SheetMeasure, SheetPitch } from "@/lib/sheet/types";
+import { buildPerformanceTimeline, type PerformanceMeasureOccurrence, type PerformanceTimeline } from "@/lib/sheet/performance-timeline";
 import { createSheetTransposer, type SheetTransposition } from "@/lib/sheet/transpose";
 
 export const MIN_PLAYBACK_BPM = 40;
@@ -13,6 +14,9 @@ const SCHEDULE_INTERVAL_MS = 25;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_OSCILLATORS = 512;
 const MAX_QUEUED_VOICES = MAX_OSCILLATORS * 2;
+// Small scores can schedule every voice at once on the audio clock.
+const MAX_EAGER_NOTES = 256;
+const MAX_PERFORMANCE_NOTES = 200_000;
 const TIE_TIMING_EPSILON = 1e-7;
 
 function midiForPitch(pitch: SheetPitch): number {
@@ -33,9 +37,41 @@ function graceGroup(event: SheetEvent): string {
   return JSON.stringify([event.staff, event.voice, event.onset]);
 }
 
-type EventCue = { event: SheetEvent; start: number; end: number };
+type EventCue = {
+  event: SheetEvent;
+  start: number;
+  end: number;
+};
 type PlaybackNote = { start: number; end: number; frequency: number };
 type PlaybackVoice = { oscillator: OscillatorNode; gain: GainNode };
+
+export interface ScorePlaybackOptions {
+  streaming?: boolean;
+  useWorklet?: boolean;
+  timeline?: PerformanceTimeline;
+}
+
+const workletModules = new WeakMap<AudioContext, Promise<boolean>>();
+
+export function needsScorePlaybackWorklet(timeline: PerformanceTimeline): boolean {
+  let count = 0;
+  return timeline.events.some(({ event }) => (count += event.pitches.length) > MAX_EAGER_NOTES);
+}
+
+export function prepareScorePlaybackWorklet(context: AudioContext): Promise<boolean> {
+  if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") return Promise.resolve(false);
+  const previous = workletModules.get(context);
+  if (previous) return previous;
+  const loaded = context.audioWorklet.addModule("/audio/sheet-playback-worklet.js").then(
+    () => true,
+    () => {
+      workletModules.delete(context);
+      return false;
+    },
+  );
+  workletModules.set(context, loaded);
+  return loaded;
+}
 
 function timedEvents(
   events: readonly SheetEvent[],
@@ -170,9 +206,11 @@ export function startMeasurePlayback(
 
 function scoreNotes(cues: readonly EventCue[], transpose: (pitch: SheetPitch) => SheetPitch): PlaybackNote[] {
   const notes: PlaybackNote[] = [];
+  let pitchCount = 0;
   const openTies = new Map<string, PlaybackNote>();
   for (const { event, start, end } of cues) {
     for (const pitch of event.pitches) {
+      if (++pitchCount > MAX_PERFORMANCE_NOTES) throw new RangeError("Bản nhạc có quá nhiều nốt sau khi tính các lượt lặp.");
       const note = { start, end, frequency: frequencyForPitch(transpose(pitch)) };
       if (!pitch.tie || event.duration === 0) {
         notes.push(note);
@@ -199,23 +237,24 @@ export function startScorePlayback(
   measures: readonly SheetMeasure[],
   bpm: number,
   transposition?: SheetTransposition,
+  options: ScorePlaybackOptions = {},
 ): {
   stop(): void;
   getActiveEventIds(): string[];
   isFinished(): boolean;
   getMeasureIndex(): number;
+  getPlaybackPosition(): { measureIndex: number; occurrenceIndex: number; pass: number };
   getError(): Error | null;
 } {
   const secondsPerBeat = 60 / boundedBpm(bpm);
+  const timeline = options.timeline ?? buildPerformanceTimeline(measures);
   const measureDisplayStarts: number[] = [];
+  const displayOccurrences: PerformanceMeasureOccurrence[] = [];
   const cues: EventCue[] = [];
-  let scoreBeats = 0;
-  for (const measure of measures) {
-    const measureStart = scoreBeats * secondsPerBeat;
+  for (const occurrence of timeline.measures) {
+    const measure = measures[occurrence.measureIndex];
+    const measureStart = occurrence.startBeat * secondsPerBeat;
     let displayStart = measureStart;
-    const eventEnd = measure.events.reduce((end, event) => Math.max(end, event.onset + event.duration), 0);
-    const measureBeats = measure.playbackBeats ?? 0;
-    scoreBeats += Math.max(eventEnd, Number.isFinite(measureBeats) ? measureBeats : 0);
     for (const cue of timedEvents(measure.events, measureStart, secondsPerBeat)) {
       if (!cue.event.pitches.length) continue;
       cues.push(cue);
@@ -223,6 +262,7 @@ export function startScorePlayback(
     }
     // A leading grace cue sounds before its bar's principal notes.
     measureDisplayStarts.push(Math.max(measureDisplayStarts.at(-1) ?? -Infinity, displayStart));
+    displayOccurrences.push(occurrence);
   }
   cues.sort((a, b) => a.start - b.start);
   const notes = scoreNotes(cues, createSheetTransposer(transposition));
@@ -232,8 +272,16 @@ export function startScorePlayback(
   }
 
   const volume = Math.min(0.16, 0.75 / peak);
+  const useWorklet = !options.streaming && options.useWorklet && notes.length > MAX_EAGER_NOTES;
+  const packed = useWorklet ? new Float64Array(notes.length * 3) : null;
+  if (packed) for (const [index, note] of notes.entries()) {
+    const slot = index * 3;
+    packed[slot] = Math.round(note.start * context.sampleRate);
+    packed[slot + 1] = Math.round(note.end * context.sampleRate);
+    packed[slot + 2] = note.frequency;
+  }
   const startTime = context.currentTime + (measures.length ? SCHEDULE_AHEAD_SECONDS : 0);
-  const finishTime = startTime + scoreBeats * secondsPerBeat;
+  const finishTime = startTime + timeline.totalBeats * secondsPerBeat;
   const voices = new Set<PlaybackVoice>();
   const activeCues = new Set<EventCue>();
   let nextNote = 0;
@@ -241,6 +289,7 @@ export function startScorePlayback(
   let stopped = false;
   let error: Error | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let audioWorklet: AudioWorkletNode | null = null;
 
   const stop = () => {
     if (stopped) return;
@@ -248,6 +297,11 @@ export function startScorePlayback(
     clearTimeout(timer);
     stopVoices(voices);
     activeCues.clear();
+    if (audioWorklet) {
+      audioWorklet.onprocessorerror = null;
+      audioWorklet.disconnect();
+      audioWorklet.port.close();
+    }
   };
 
   function schedule() {
@@ -275,8 +329,49 @@ export function startScorePlayback(
     }, delay);
   }
 
+  function occurrenceAtNow(): PerformanceMeasureOccurrence | null {
+    if (!measureDisplayStarts.length) return null;
+    const now = context.currentTime;
+    let low = 0;
+    let high = measureDisplayStarts.length;
+    while (low < high) {
+      const middle = low + Math.floor((high - low) / 2);
+      if (now < startTime + measureDisplayStarts[middle]) high = middle;
+      else low = middle + 1;
+    }
+    return displayOccurrences[Math.max(0, Math.min(displayOccurrences.length - 1, low - 1))] ?? null;
+  }
+
   try {
-    schedule();
+    if (!options.streaming && notes.length <= MAX_EAGER_NOTES) {
+      for (const note of notes) {
+        scheduleVoice(context, voices, {
+          frequency: note.frequency,
+          start: startTime + note.start,
+          end: startTime + note.end,
+        }, volume);
+      }
+    } else if (packed) {
+      try {
+        audioWorklet = new AudioWorkletNode(context, "sheet-score-processor", {
+          numberOfInputs: 0,
+          outputChannelCount: [1],
+          processorOptions: { origin: Math.round(startTime * context.sampleRate), notes: packed, volume },
+        });
+        audioWorklet.onprocessorerror = () => {
+          error = new Error("Lỗi xử lý âm thanh của bản nhạc.");
+          stop();
+        };
+        audioWorklet.connect(context.destination);
+      } catch {
+        audioWorklet?.disconnect();
+        audioWorklet?.port.close();
+        audioWorklet = null;
+        schedule();
+      }
+    } else {
+      schedule();
+    }
   } catch (error) {
     stop();
     throw error;
@@ -293,22 +388,22 @@ export function startScorePlayback(
       for (const cue of activeCues) {
         if (now >= startTime + cue.end) activeCues.delete(cue);
       }
-      return Array.from(activeCues, ({ event }) => event.id);
+      return Array.from(new Set(Array.from(activeCues, ({ event }) => event.id)));
     },
     isFinished() {
       return stopped || context.currentTime >= finishTime;
     },
     getMeasureIndex() {
-      if (!measureDisplayStarts.length) return -1;
-      const now = context.currentTime;
-      let low = 0;
-      let high = measureDisplayStarts.length;
-      while (low < high) {
-        const middle = low + Math.floor((high - low) / 2);
-        if (now < startTime + measureDisplayStarts[middle]) high = middle;
-        else low = middle + 1;
-      }
-      return Math.max(0, low - 1);
+      return occurrenceAtNow()?.measureIndex ?? -1;
+    },
+    getPlaybackPosition() {
+      const occurrence = occurrenceAtNow();
+      if (!occurrence) return { measureIndex: -1, occurrenceIndex: -1, pass: 1 };
+      return {
+        measureIndex: occurrence.measureIndex,
+        occurrenceIndex: occurrence.occurrenceIndex,
+        pass: occurrence.pass,
+      };
     },
     getError() {
       return error;

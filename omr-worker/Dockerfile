@@ -31,7 +31,7 @@ COPY --from=assets /eng.traineddata /opt/tessdata/eng.traineddata
 
 WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
-COPY prepare-image.mjs recognize-title.mjs server.mjs ./
+COPY inspect-score.mjs prepare-image.mjs recognize-title.mjs server.mjs ./
 
 ENV AUDIVERIS_BIN=/opt/audiveris/bin/Audiveris \
     TESSDATA_PREFIX=/opt/tessdata \

@@ -2,7 +2,10 @@
 
 import { useEffect, useId, useRef, useTransition, useCallback } from "react";
 import Script from "next/script";
+import { useRouter } from "next/navigation";
 import { googleLoginAction } from "@/app/(auth)/actions";
+import { firebaseAuthMessage, signInWithFirebaseGoogle } from "@/lib/firebase-auth";
+import Button from "@/components/ui/Button";
 import { toast } from "@/store/toastStore";
 
 declare global {
@@ -21,7 +24,36 @@ declare global {
   }
 }
 
-export default function GoogleButton() {
+export default function GoogleButton({ legacy }: { legacy: boolean }) {
+  return legacy ? <LegacyGoogleButton /> : <FirebaseGoogleButton />;
+}
+
+function FirebaseGoogleButton() {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+
+  function handleClick() {
+    startTransition(async () => {
+      try {
+        await signInWithFirebaseGoogle();
+        router.replace("/");
+      } catch (error) {
+        const code = error instanceof Error && "code" in error ? error.code : undefined;
+        if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
+          toast.error(firebaseAuthMessage(error));
+        }
+      }
+    });
+  }
+
+  return (
+    <Button type="button" variant="outline" className="w-full" isLoading={isPending} onClick={handleClick}>
+      Tiếp tục với Google
+    </Button>
+  );
+}
+
+function LegacyGoogleButton() {
   const containerId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const [isPending, startTransition] = useTransition();

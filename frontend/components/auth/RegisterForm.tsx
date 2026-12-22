@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import GoogleButton from "@/components/auth/GoogleButton";
@@ -20,8 +21,14 @@ function SubmitButton() {
   );
 }
 
-export default function RegisterForm() {
-  const [state, formAction] = useActionState(registerAction, INITIAL_STATE);
+export default function RegisterForm({ legacy }: { legacy: boolean }) {
+  const router = useRouter();
+  const [state, formAction] = useActionState(legacy ? registerAction : async (_previous: AuthFormState, data: FormData) => {
+    const { submitFirebaseCredentials } = await import("@/lib/firebase-auth");
+    const result = await submitFirebaseCredentials(data, true);
+    if (!result.error && !result.fieldErrors) router.replace("/account");
+    return result;
+  }, INITIAL_STATE);
 
   return (
     <form action={formAction} noValidate className="flex flex-col gap-4">
@@ -70,11 +77,11 @@ export default function RegisterForm() {
         <div className="absolute inset-x-0 top-1/2 h-px bg-border -z-0" />
       </div>
 
-      <GoogleButton />
+      <GoogleButton legacy={legacy} />
 
       <p className="text-sm text-muted-foreground text-center mt-2">
         Đã có tài khoản?{" "}
-        <Link href="/login" className="text-primary hover:underline font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded">
+        <Link href={legacy ? "/login?legacy=1" : "/login"} className="text-primary hover:underline font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded">
           Đăng nhập
         </Link>
       </p>

@@ -7,6 +7,7 @@ import { BarChart3, LogOut, UserRound } from "lucide-react";
 import { useRef } from "react";
 import { logoutAction } from "@/app/(auth)/actions";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { toast } from "@/store/toastStore";
 
 const navigation = [
   { href: "/", label: "Trang chủ" },
@@ -18,14 +19,21 @@ const navigation = [
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, status, refresh } = useAuth();
+  const { user, firebaseUser, status, refresh } = useAuth();
+  const accountName = user?.name || firebaseUser?.displayName || firebaseUser?.email;
+  const accountImage = user?.image ?? firebaseUser?.photoURL;
   const account = useRef<HTMLDetailsElement>(null);
   const closeAccount = () => {
     if (account.current) account.current.open = false;
   };
 
   async function handleLogout() {
-    await logoutAction();
+    try {
+      const { signOutFirebase } = await import("@/lib/firebase-auth");
+      await Promise.all([signOutFirebase(), logoutAction()]);
+    } catch {
+      toast.error("Không thể đăng xuất hoàn toàn. Vui lòng thử lại");
+    }
     closeAccount();
     refresh();
     router.replace("/");
@@ -65,22 +73,27 @@ export function Navbar() {
           >
             <summary
               className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-lg px-2 text-muted-foreground transition-colors hover:bg-card hover:text-primary [&::-webkit-details-marker]:hidden"
-              aria-label={user ? `Tài khoản của ${user.name}` : "Tài khoản"}
+              aria-label={accountName ? `Tài khoản của ${accountName}` : "Tài khoản"}
             >
-              {user?.image ? (
+              {accountImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={user.image} alt="" className="size-6 rounded-full object-cover" />
+                <img src={accountImage} alt="" className="size-6 rounded-full object-cover" />
               ) : <UserRound size={18} aria-hidden="true" />}
-              <span className="hidden max-w-36 truncate text-sm font-semibold md:inline">{user?.name ?? "Tài khoản"}</span>
+              <span className="hidden max-w-36 truncate text-sm font-semibold md:inline">{accountName ?? "Tài khoản"}</span>
             </summary>
             <div className="absolute right-0 z-20 mt-1 w-48 rounded-lg border border-border bg-background p-1.5 shadow-sm">
               {status === "loading" ? (
                 <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Đang tải tài khoản…</p>
-              ) : user ? (
+              ) : user || firebaseUser ? (
                 <>
-                  {user.role === "ADMIN" && (
+                  {user?.role === "ADMIN" && (
                     <Link href="/admin/analytics" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
                       <BarChart3 size={16} aria-hidden="true" /> Thống kê truy cập
+                    </Link>
+                  )}
+                  {firebaseUser && (
+                    <Link href="/account" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
+                      <UserRound size={16} aria-hidden="true" /> Hồ sơ cá nhân
                     </Link>
                   )}
                   <form action={handleLogout}>

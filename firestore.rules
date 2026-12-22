@@ -1,0 +1,51 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+// Collection: profiles
+// Document ID: Firebase Authentication UID
+// Fields:
+//   - displayName: string, required, 1-100 characters
+//   - updatedAt: timestamp, required, set by the client with serverTimestamp()
+//
+// This collection contains only the owner's display name. Email, role, and
+// authentication state remain in Firebase Authentication and the existing API.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(profileId) {
+      return isAuthenticated() && request.auth.uid == profileId;
+    }
+
+    function hasOnlyAllowedFields() {
+      return request.resource.data.keys().hasOnly(['displayName', 'updatedAt']);
+    }
+
+    function isValidProfile() {
+      return hasOnlyAllowedFields() &&
+        request.resource.data.keys().hasAll(['displayName', 'updatedAt']) &&
+        request.resource.data.displayName is string &&
+        request.resource.data.displayName.size() >= 1 &&
+        request.resource.data.displayName.size() <= 100 &&
+        request.resource.data.updatedAt is timestamp &&
+        request.resource.data.updatedAt == request.time;
+    }
+
+    match /profiles/{profileId} {
+      allow get: if isOwner(profileId);
+      allow create: if isOwner(profileId) && isValidProfile();
+      allow update: if isOwner(profileId) && isValidProfile();
+      allow delete: if isOwner(profileId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

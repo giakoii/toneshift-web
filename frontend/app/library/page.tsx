@@ -41,9 +41,12 @@ export default function LibraryPage() {
       <main className="mx-auto w-full max-w-[1000px] flex-1 px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <h1 className="font-display text-3xl font-bold tracking-tight">Thư viện cá nhân</h1>
-          <Link href="/converter" className="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-4 text-sm font-semibold hover:bg-muted">
-            Đổi tone bài mới
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/setlists" className="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-4 text-sm font-semibold hover:bg-muted">Setlist</Link>
+            <Link href="/converter" className="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-4 text-sm font-semibold hover:bg-muted">
+              Đổi tone bài mới
+            </Link>
+          </div>
         </div>
         <LibraryBody />
       </main>

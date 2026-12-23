@@ -1,73 +1,55 @@
 rules_version = '2';
 
-// ===============================================================
-// Assumed Data Model
-// ===============================================================
-// Collection: profiles
-// Document ID: Firebase Authentication UID
-// Fields:
-//   - displayName: string, required, 1-100 characters
-//   - updatedAt: timestamp, required, set by the client with serverTimestamp()
-//
-// This collection contains only the owner's display name. Email, role, and
-// authentication state remain in Firebase Authentication and the existing API.
-//
-// Subcollection: profiles/{uid}/songs
-// Document ID: generated song ID
-// Fields:
-//   - title: string, required, non-blank, 1-120 characters
-//   - inputText: string, required, non-blank, 1-50,000 characters
-//   - fromKey: string, required, one of the 12 canonical sharp key names
-//   - toKey: string, required, one of the 12 canonical sharp key names
-//   - fromMode: null, "major", or "minor", required
-//   - autoSource: boolean, required
-//   - revision: lowercase UUID string, required and changed on every update
-//   - createdAt: timestamp, required and immutable
-//   - updatedAt: timestamp, required and set to request.time
-//
-// A song is private to the Firebase Authentication UID in its parent path.
-// ===============================================================
-
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isAuthenticated() {
-      return request.auth != null;
-    }
+    // Private profiles and personal songs:
+    // profiles/{uid}: displayName (non-blank 1..100), updatedAt timestamp.
+    // profiles/{uid}/songs/{songId}: title (1..120), inputText (1..50000),
+    // fromKey/toKey (canonical sharp keys), nullable fromMode, autoSource,
+    // revision (lowercase UUID), createdAt and updatedAt timestamps.
+    // Setlists: name (1..120), ordered distinct songIds (0..30 IDs),
+    // revision UUID, createdAt and updatedAt timestamps.
+    // Shares, community posts, comments, ratings, reports and moderator
+    // membership are documented by their validators below.
 
-    function isOwner(profileId) {
-      return isAuthenticated() && request.auth.uid == profileId;
+    function authenticated() { return request.auth != null; }
+    function owner(uid) { return authenticated() && request.auth.uid == uid; }
+    function moderator() {
+      return authenticated() &&
+        exists(/databases/$(database)/documents/communityModerators/$(request.auth.uid));
     }
-
-    function hasOnlyAllowedFields() {
-      return request.resource.data.keys().hasOnly(['displayName', 'updatedAt']);
+    function nonBlank(value, minimum, maximum) {
+      return value is string && value.size() >= minimum &&
+        value.size() <= maximum &&
+        value.matches('(?s).*[^\\s\\p{Z}].*');
     }
-
-    function isValidProfile() {
-      return hasOnlyAllowedFields() &&
-        request.resource.data.keys().hasAll(['displayName', 'updatedAt']) &&
-        request.resource.data.displayName is string &&
-        request.resource.data.displayName.size() >= 1 &&
-        request.resource.data.displayName.size() <= 100 &&
-        request.resource.data.updatedAt is timestamp &&
-        request.resource.data.updatedAt == request.time;
-    }
-
-    function isCanonicalKey(key) {
-      return key in [
+    function canonicalKey(value) {
+      return value in [
         'C', 'C#', 'D', 'D#', 'E', 'F',
         'F#', 'G', 'G#', 'A', 'A#', 'B'
       ];
     }
-
-    function isNonBlankString(value, minimum, maximum) {
+    function revision(value) {
       return value is string &&
-        value.size() >= minimum &&
-        value.size() <= maximum &&
-        value.matches('(?s).*[^\\s\\p{Z}].*');
+        value.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
     }
+    function songId(value) {
+      return value is string && value.matches('^[A-Za-z0-9]{20}$');
+    }
+    function shareCode(value) {
+      return value is string && value.matches('^[0-9a-f]{32}$');
+    }
+    function only(fields) { return request.resource.data.keys().hasOnly(fields); }
 
-    function isValidSong() {
-      return request.resource.data.keys().hasOnly([
+    function validProfile() {
+      return only(['displayName', 'updatedAt']) &&
+        request.resource.data.keys().hasAll(['displayName', 'updatedAt']) &&
+        nonBlank(request.resource.data.displayName, 1, 100) &&
+        request.resource.data.updatedAt is timestamp &&
+        request.resource.data.updatedAt == request.time;
+    }
+    function validSong() {
+      return only([
           'title', 'inputText', 'fromKey', 'toKey', 'fromMode',
           'autoSource', 'revision', 'createdAt', 'updatedAt'
         ]) &&
@@ -75,51 +57,303 @@ service cloud.firestore {
           'title', 'inputText', 'fromKey', 'toKey', 'fromMode',
           'autoSource', 'revision', 'createdAt', 'updatedAt'
         ]) &&
-        isNonBlankString(request.resource.data.title, 1, 120) &&
-        isNonBlankString(request.resource.data.inputText, 1, 50000) &&
+        nonBlank(request.resource.data.title, 1, 120) &&
+        nonBlank(request.resource.data.inputText, 1, 50000) &&
         request.resource.data.fromKey is string &&
-        isCanonicalKey(request.resource.data.fromKey) &&
+        canonicalKey(request.resource.data.fromKey) &&
         request.resource.data.toKey is string &&
-        isCanonicalKey(request.resource.data.toKey) &&
-        (
-          request.resource.data.fromMode == null ||
-          request.resource.data.fromMode in ['major', 'minor']
-        ) &&
+        canonicalKey(request.resource.data.toKey) &&
+        (request.resource.data.fromMode == null ||
+          request.resource.data.fromMode in ['major', 'minor']) &&
         request.resource.data.autoSource is bool &&
-        request.resource.data.revision is string &&
-        request.resource.data.revision.matches(
-          '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        ) &&
+        revision(request.resource.data.revision) &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.updatedAt is timestamp;
+    }
+    function validSetlist() {
+      return only(['name', 'songIds', 'revision', 'createdAt', 'updatedAt']) &&
+        request.resource.data.keys().hasAll([
+          'name', 'songIds', 'revision', 'createdAt', 'updatedAt'
+        ]) &&
+        nonBlank(request.resource.data.name, 1, 120) &&
+        request.resource.data.songIds is list &&
+        request.resource.data.songIds.size() <= 30 &&
+        request.resource.data.songIds.toSet().size() == request.resource.data.songIds.size() &&
+        (request.resource.data.songIds.size() == 0 ||
+          (request.resource.data.songIds.join(',').size() ==
+            request.resource.data.songIds.size() * 21 - 1 &&
+            request.resource.data.songIds.join(',').matches(
+              '^[A-Za-z0-9]{20}(,[A-Za-z0-9]{20})*$'
+            ))) &&
+        revision(request.resource.data.revision) &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.updatedAt is timestamp;
+    }
+
+    function source(ownerUid, id) {
+      return get(/databases/$(database)/documents/profiles/$(ownerUid)/songs/$(id));
+    }
+    function snapshotMatches(ownerUid, id) {
+      let sourceSong = source(ownerUid, id);
+      return exists(/databases/$(database)/documents/profiles/$(ownerUid)/songs/$(id)) &&
+        request.resource.data.title == sourceSong.data.title &&
+        request.resource.data.inputText == sourceSong.data.inputText &&
+        request.resource.data.fromKey == sourceSong.data.fromKey &&
+        request.resource.data.toKey == sourceSong.data.toKey &&
+        request.resource.data.fromMode == sourceSong.data.fromMode &&
+        request.resource.data.autoSource == sourceSong.data.autoSource &&
+        request.resource.data.sourceRevision == sourceSong.data.revision;
+    }
+    function matchesPostId(ownerUid, id, value) {
+      return value == ownerUid + '_' + id;
+    }
+    function ownPostPath(id) {
+      return authenticated() &&
+        request.auth.uid.matches('^[A-Za-z0-9_-]{1,128}$') &&
+        id.matches('^' + request.auth.uid + '_[A-Za-z0-9]{20}$');
+    }
+    function validSharePointer() {
+      return only(['code', 'createdAt']) &&
+        request.resource.data.keys().hasAll(['code', 'createdAt']) &&
+        shareCode(request.resource.data.code) &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.createdAt == request.time;
+    }
+    function validSharedLink() {
+      return only([
+          'ownerUid', 'songId', 'title', 'inputText', 'fromKey', 'toKey',
+          'fromMode', 'autoSource', 'sourceRevision', 'createdAt'
+        ]) &&
+        request.resource.data.keys().hasAll([
+          'ownerUid', 'songId', 'title', 'inputText', 'fromKey', 'toKey',
+          'fromMode', 'autoSource', 'sourceRevision', 'createdAt'
+        ]) &&
+        request.resource.data.ownerUid is string &&
+        songId(request.resource.data.songId) &&
+        nonBlank(request.resource.data.title, 1, 120) &&
+        nonBlank(request.resource.data.inputText, 1, 50000) &&
+        canonicalKey(request.resource.data.fromKey) &&
+        canonicalKey(request.resource.data.toKey) &&
+        (request.resource.data.fromMode == null ||
+          request.resource.data.fromMode in ['major', 'minor']) &&
+        request.resource.data.autoSource is bool &&
+        revision(request.resource.data.sourceRevision) &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.createdAt == request.time;
+    }
+    function validPost() {
+      return only([
+          'ownerUid', 'songId', 'title', 'inputText', 'fromKey', 'toKey',
+          'fromMode', 'autoSource', 'sourceRevision', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.keys().hasAll([
+          'ownerUid', 'songId', 'title', 'inputText', 'fromKey', 'toKey',
+          'fromMode', 'autoSource', 'sourceRevision', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.ownerUid is string &&
+        songId(request.resource.data.songId) &&
+        nonBlank(request.resource.data.title, 1, 120) &&
+        nonBlank(request.resource.data.inputText, 1, 50000) &&
+        canonicalKey(request.resource.data.fromKey) &&
+        canonicalKey(request.resource.data.toKey) &&
+        (request.resource.data.fromMode == null ||
+          request.resource.data.fromMode in ['major', 'minor']) &&
+        request.resource.data.autoSource is bool &&
+        revision(request.resource.data.sourceRevision) &&
+        request.resource.data.status in [
+          'pending', 'published', 'rejected', 'hidden', 'withdrawn'
+        ] &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.updatedAt is timestamp;
+    }
+    function published(post) {
+      return exists(/databases/$(database)/documents/communityPosts/$(post)) &&
+        get(/databases/$(database)/documents/communityPosts/$(post)).data.status == 'published';
+    }
+    function postOwner(post) {
+      return authenticated() &&
+        exists(/databases/$(database)/documents/communityPosts/$(post)) &&
+        get(/databases/$(database)/documents/communityPosts/$(post)).data.ownerUid == request.auth.uid;
+    }
+    function validComment() {
+      return only(['authorUid', 'body', 'createdAt']) &&
+        request.resource.data.keys().hasAll(['authorUid', 'body', 'createdAt']) &&
+        request.resource.data.authorUid is string &&
+        request.resource.data.authorUid == request.auth.uid &&
+        nonBlank(request.resource.data.body, 1, 2000) &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.createdAt == request.time;
+    }
+    function validRating() {
+      return only(['score', 'updatedAt']) &&
+        request.resource.data.keys().hasAll(['score', 'updatedAt']) &&
+        request.resource.data.score is int &&
+        request.resource.data.score >= 1 &&
+        request.resource.data.score <= 5 &&
+        request.resource.data.updatedAt is timestamp &&
+        request.resource.data.updatedAt == request.time;
+    }
+    function validReport() {
+      return only([
+          'postId', 'reporterUid', 'reason', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.keys().hasAll([
+          'postId', 'reporterUid', 'reason', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.postId is string &&
+        request.resource.data.reporterUid is string &&
+        nonBlank(request.resource.data.reason, 1, 500) &&
+        request.resource.data.status in ['open', 'resolved'] &&
         request.resource.data.createdAt is timestamp &&
         request.resource.data.updatedAt is timestamp;
     }
 
     match /profiles/{profileId} {
-      allow get: if isOwner(profileId);
-      allow create: if isOwner(profileId) && isValidProfile();
-      allow update: if isOwner(profileId) && isValidProfile();
-      allow delete: if isOwner(profileId);
+      allow get: if owner(profileId);
+      allow create, update: if owner(profileId) && validProfile();
+      allow delete: if owner(profileId);
 
-      match /songs/{songId} {
-        // Queries must be explicitly paginated. The UI fetches at most one
-        // page of 20 songs plus one lookahead item.
-        allow list: if isOwner(profileId) &&
-          request.query.limit != null &&
-          request.query.limit > 0 &&
-          request.query.limit <= 21;
-        allow get: if isOwner(profileId);
-        allow create: if isOwner(profileId) &&
-          songId.matches('^[A-Za-z0-9]{20}$') &&
-          isValidSong() &&
+      match /songs/{id} {
+        allow list: if owner(profileId) && request.query.limit != null &&
+          request.query.limit > 0 && request.query.limit <= 21;
+        allow get: if owner(profileId);
+        allow create: if owner(profileId) && songId(id) && validSong() &&
           request.resource.data.createdAt == request.time &&
           request.resource.data.updatedAt == request.time;
-        allow update: if isOwner(profileId) &&
-          isValidSong() &&
+        allow update: if owner(profileId) && validSong() &&
           request.resource.data.createdAt == resource.data.createdAt &&
           request.resource.data.revision != resource.data.revision &&
           request.resource.data.updatedAt == request.time;
-        allow delete: if isOwner(profileId);
+        allow delete: if owner(profileId) &&
+          !existsAfter(/databases/$(database)/documents/profiles/$(profileId)/sharing/$(id)) &&
+          !existsAfter(/databases/$(database)/documents/communityPosts/$(profileId + '_' + id));
       }
+      match /setlists/{id} {
+        allow list: if owner(profileId) && request.query.limit != null &&
+          request.query.limit > 0 && request.query.limit <= 21;
+        allow get: if owner(profileId);
+        allow create: if owner(profileId) && id.matches('^[A-Za-z0-9]{20}$') &&
+          validSetlist() &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time;
+        allow update: if owner(profileId) && validSetlist() &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.revision != resource.data.revision &&
+          request.resource.data.updatedAt == request.time;
+        allow delete: if owner(profileId);
+      }
+      match /sharing/{id} {
+        allow get: if owner(profileId);
+        allow create: if owner(profileId) && songId(id) &&
+          validSharePointer() &&
+          exists(/databases/$(database)/documents/profiles/$(profileId)/songs/$(id)) &&
+          existsAfter(/databases/$(database)/documents/sharedLinks/$(request.resource.data.code)) &&
+          getAfter(/databases/$(database)/documents/sharedLinks/$(request.resource.data.code)).data.ownerUid == profileId &&
+          getAfter(/databases/$(database)/documents/sharedLinks/$(request.resource.data.code)).data.songId == id;
+        allow delete: if owner(profileId) &&
+          !existsAfter(/databases/$(database)/documents/sharedLinks/$(resource.data.code));
+      }
+    }
+
+    match /sharedLinks/{code} {
+      allow get: if !exists(/databases/$(database)/documents/sharedLinks/$(code)) ||
+        exists(/databases/$(database)/documents/profiles/$(resource.data.ownerUid)/songs/$(resource.data.songId));
+      allow create: if authenticated() && shareCode(code) &&
+        validSharedLink() &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/profiles/$(request.resource.data.ownerUid)/songs/$(request.resource.data.songId)) &&
+        snapshotMatches(request.resource.data.ownerUid, request.resource.data.songId) &&
+        existsAfter(/databases/$(database)/documents/profiles/$(request.auth.uid)/sharing/$(request.resource.data.songId)) &&
+        getAfter(/databases/$(database)/documents/profiles/$(request.auth.uid)/sharing/$(request.resource.data.songId)).data.code == code;
+      allow delete: if authenticated() &&
+        resource.data.ownerUid == request.auth.uid &&
+        !existsAfter(/databases/$(database)/documents/profiles/$(request.auth.uid)/sharing/$(resource.data.songId));
+    }
+
+    match /communityPosts/{postId} {
+      allow get: if ownPostPath(postId) || moderator() ||
+        resource.data.status == 'published';
+      allow list: if request.query.limit != null && request.query.limit > 0 &&
+        request.query.limit <= 21 &&
+        (resource.data.status == 'published' || moderator());
+      allow create: if authenticated() && validPost() &&
+        matchesPostId(request.auth.uid, request.resource.data.songId, postId) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time &&
+        snapshotMatches(request.auth.uid, request.resource.data.songId);
+      allow update: if (
+          postOwner(postId) && validPost() &&
+          request.resource.data.status == 'withdrawn' &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        ) || (
+          postOwner(postId) && validPost() &&
+          resource.data.status in ['rejected', 'withdrawn'] &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.ownerUid == resource.data.ownerUid &&
+          request.resource.data.songId == resource.data.songId &&
+          snapshotMatches(resource.data.ownerUid, resource.data.songId)
+        ) || (
+          moderator() && validPost() &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+          ((resource.data.status == 'pending' &&
+            request.resource.data.status in ['published', 'rejected']) ||
+           (resource.data.status == 'published' &&
+            request.resource.data.status == 'hidden'))
+        );
+      allow delete: if postOwner(postId);
+    }
+
+    match /communityPosts/{postId}/comments/{commentId} {
+      allow get: if published(postId);
+      allow list: if published(postId) && request.query.limit != null &&
+        request.query.limit > 0 && request.query.limit <= 21;
+      allow create: if authenticated() && published(postId) && validComment();
+      allow delete: if authenticated() &&
+        (resource.data.authorUid == request.auth.uid || moderator());
+    }
+
+    match /communityPosts/{postId}/ratings/{uid} {
+      allow get: if published(postId);
+      allow list: if published(postId);
+      allow create, update: if authenticated() && published(postId) &&
+        uid == request.auth.uid && !postOwner(postId) && validRating();
+      allow delete: if authenticated() &&
+        uid == request.auth.uid;
+    }
+
+    match /communityReports/{reportId} {
+      allow get: if moderator() ||
+        (authenticated() && resource.data.reporterUid == request.auth.uid);
+      allow list: if moderator() && request.query.limit != null &&
+        request.query.limit > 0 && request.query.limit <= 21;
+      allow create: if authenticated() && validReport() &&
+        reportId == request.resource.data.postId + '_' + request.auth.uid &&
+        request.resource.data.reporterUid == request.auth.uid &&
+        request.resource.data.status == 'open' &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time &&
+        published(request.resource.data.postId) &&
+        !postOwner(request.resource.data.postId);
+      allow update: if moderator() && validReport() &&
+        resource.data.status == 'open' &&
+        request.resource.data.status == 'resolved' &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+    }
+
+    match /communityModerators/{uid} {
+      allow get: if authenticated() && request.auth.uid == uid;
     }
 
     match /{document=**} {

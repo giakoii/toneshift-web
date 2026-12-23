@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, LibraryBig, LogOut, UserRound } from "lucide-react";
+import { BarChart3, LibraryBig, ListMusic, LogOut, UserRound } from "lucide-react";
 import { useRef } from "react";
 import { logoutAction } from "@/app/(auth)/actions";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -14,6 +14,7 @@ const navigation = [
   { href: "/converter", label: "Đổi tone" },
   { href: "/sheet", label: "Đọc sheet" },
   { href: "/performance", label: "Biểu diễn" },
+  { href: "/community", label: "Cộng đồng" },
 ];
 
 export function Navbar() {
@@ -44,7 +45,7 @@ export function Navbar() {
       <div className="mx-auto flex min-h-[60px] max-w-[1200px] items-center justify-between gap-1 px-3 sm:gap-4 sm:px-4 lg:min-h-[72px] lg:px-8">
         <Link href="/" aria-label="ToneShift – Trang chủ" className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md lg:gap-2">
           <Image src="/notebook-mark.svg" alt="" width={28} height={28} className="size-5 lg:size-7" />
-          <span className="hidden font-display text-[15px] font-bold min-[360px]:inline sm:text-lg lg:text-xl">ToneShift</span>
+          <span className="hidden font-display text-[15px] font-bold min-[440px]:inline sm:text-lg lg:text-xl">ToneShift</span>
         </Link>
         <div className="flex min-w-0 items-center gap-1 sm:gap-3 lg:gap-5">
           <nav aria-label="Điều hướng chính" className="flex items-center gap-0.5 sm:gap-3 lg:gap-5">
@@ -95,6 +96,9 @@ export function Navbar() {
                     <>
                       <Link href="/library" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
                         <LibraryBig size={16} aria-hidden="true" /> Thư viện cá nhân
+                      </Link>
+                      <Link href="/setlists" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
+                        <ListMusic size={16} aria-hidden="true" /> Setlist
                       </Link>
                       <Link href="/account" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
                         <UserRound size={16} aria-hidden="true" /> Hồ sơ cá nhân

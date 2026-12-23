@@ -4,7 +4,6 @@ import {
   getDoc,
   getDocs,
   getFirestore,
-  deleteDoc,
   limit,
   orderBy,
   query,
@@ -84,5 +83,17 @@ export async function saveLibrarySong(
 }
 
 export async function deleteLibrarySong(uid: string, id: string): Promise<void> {
-  await deleteDoc(doc(songsCollection(uid), id));
+  const song = doc(songsCollection(uid), id);
+  const db = song.firestore;
+  const pointer = doc(db, "profiles", uid, "sharing", id);
+  const community = doc(db, "communityPosts", `${uid}_${id}`);
+  await runTransaction(db, async (transaction) => {
+    const [share, post] = await Promise.all([transaction.get(pointer), transaction.get(community)]);
+    if (share.exists()) {
+      transaction.delete(doc(db, "sharedLinks", share.data().code));
+      transaction.delete(pointer);
+    }
+    if (post.exists()) transaction.delete(community);
+    transaction.delete(song);
+  });
 }

@@ -16,6 +16,20 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+### Chia sẻ, Setlist và kiểm duyệt
+
+Trong một bài đã lưu ở Thư viện, tạo hoặc thu hồi link xem. Link hiển thị bản đã lưu tại lúc tạo. Bài gửi lên Cộng đồng cần được duyệt trước khi xuất hiện công khai. Mở Setlist từ menu Tài khoản để sắp xếp bài trong Thư viện cho một buổi diễn.
+
+Quyền kiểm duyệt được cấp theo UID Firebase Auth. Người có quyền quản lý dự án tạo tài liệu `communityModerators/{uid}` trong Firestore cho từng tài khoản được giao kiểm duyệt. Tài khoản đó dùng trang `/admin/community`. Xóa tài liệu thành viên để thu hồi quyền.
+
+Chạy kiểm thử quy tắc từ thư mục gốc repo với Firestore Emulator.
+
+```sh
+npx -y firebase-tools@latest emulators:exec --only firestore --project demo-toneshift-stage "npm --prefix frontend run test:firestore"
+```
+
+Khi phát hành các tính năng này, triển khai cả rules và indexes cho dự án đích. Kiểm tra index đã sẵn sàng trước khi mở luồng Cộng đồng.
+
 ### Đọc và đổi tone từ sheet nhạc
 
 Mở `/sheet` để nhập MusicXML, chọn phần nhạc, khuông hoặc bè, sửa nốt theo ô nhịp và xuất tên nốt theo Đô–Rê–Mi hoặc C–D–E. Trình duyệt đọc trực tiếp các tệp `.musicxml`, `.xml` và `.mxl` tối đa 8 MiB. Khi sao chép hoặc tải `.txt`, `|` phân cách ô nhịp, `[ ]` nhóm các nốt đồng thời, `—` biểu thị dấu lặng và số sau tên nốt chỉ quãng tám. Kết quả tách theo khuông và bè khi chọn nhiều bè. Trường độ vẫn có trong màn hình rà soát.

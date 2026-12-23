@@ -8,6 +8,9 @@ export default function VisitTracker() {
   const lastTrackedPathRef = useRef<string | null>(null);
 
   useEffect(() => {
+    // Unlisted sharing URLs contain a capability that must stay out of analytics.
+    if (pathname.startsWith("/s/")) return;
+
     // 1. Kiểm tra môi trường browser
     if (typeof window === "undefined" || typeof navigator === "undefined") {
       return;

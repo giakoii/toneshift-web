@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { ConverterDraftProvider } from "@/components/converter/ConverterDraftProvider";
 import ConverterPanel from "@/components/converter/ConverterPanel";
+import SongPublicationActions from "@/components/library/SongPublicationActions";
+import SongSharingActions from "@/components/library/SongSharingActions";
 import Button from "@/components/ui/Button";
 import { isFirebaseConfigured } from "@/lib/firebase-client";
 import { getLibrarySong, type LibrarySong, type LibrarySongTarget } from "@/lib/song-library";
@@ -57,14 +59,18 @@ function SongLoader({ uid, id }: { uid: string; id: string }) {
   }
   if (song === undefined) return <p role="status">Đang mở bài…</p>;
   if (song === null) return <p role="status">Không tìm thấy bài trong thư viện của bạn.</p>;
-  return <LoadedSong song={song} />;
+  return <LoadedSong song={song} uid={uid} />;
 }
 
-function LoadedSong({ song }: { song: LibrarySong }) {
+function LoadedSong({ song, uid }: { song: LibrarySong; uid: string }) {
   const [target, setTarget] = useState<LibrarySongTarget>(song);
   return (
     <ConverterDraftProvider draft={song}>
       <ConverterPanel savedSong={target} onSavedSong={setTarget} />
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <SongSharingActions uid={uid} songId={song.id} />
+        <SongPublicationActions uid={uid} songId={song.id} />
+      </div>
     </ConverterDraftProvider>
   );
 }

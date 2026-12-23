@@ -1,17 +1,17 @@
 "use client";
 
 import { formatKeyLabel } from "@/lib/key-spelling";
-import { useConverterStore } from "@/store/converterStore";
+import { useConverterDraft } from "./ConverterDraftProvider";
 import { paperActionClass } from "./workbenchStyles";
 
 export default function SourceKeyControls() {
-  const autoSource = useConverterStore((s) => s.autoSource);
-  const setAutoSource = useConverterStore((s) => s.setAutoSource);
-  const fromKey = useConverterStore((s) => s.fromKey);
-  const fromMode = useConverterStore((s) => s.fromMode);
-  const setFromMode = useConverterStore((s) => s.setFromMode);
-  const detection = useConverterStore((s) => s.detection);
-  const applySuggestion = useConverterStore((s) => s.applySourceSuggestion);
+  const autoSource = useConverterDraft((s) => s.autoSource);
+  const setAutoSource = useConverterDraft((s) => s.setAutoSource);
+  const fromKey = useConverterDraft((s) => s.fromKey);
+  const fromMode = useConverterDraft((s) => s.fromMode);
+  const setFromMode = useConverterDraft((s) => s.setFromMode);
+  const detection = useConverterDraft((s) => s.detection);
+  const applySuggestion = useConverterDraft((s) => s.applySourceSuggestion);
 
   const applied = autoSource && Boolean(detection?.autoTonic);
   const candidates = !applied || !fromMode ? detection?.candidates.slice(0, 2) ?? [] : [];

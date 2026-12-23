@@ -2,7 +2,7 @@
 
 import { CHROMATIC_SCALE } from "@/constants/musical-keys";
 import { formatKeyLabel } from "@/lib/key-spelling";
-import { useConverterStore } from "@/store/converterStore";
+import { useConverterDraft } from "./ConverterDraftProvider";
 import { ChevronDown } from "lucide-react";
 
 interface KeySelectorProps {
@@ -10,11 +10,11 @@ interface KeySelectorProps {
 }
 
 export default function KeySelector({ variant }: KeySelectorProps) {
-  const fromKey = useConverterStore((s) => s.fromKey);
-  const mode = useConverterStore((s) => s.fromMode);
-  const toKey = useConverterStore((s) => s.toKey);
-  const setFromKey = useConverterStore((s) => s.setFromKey);
-  const setToKey = useConverterStore((s) => s.setToKey);
+  const fromKey = useConverterDraft((s) => s.fromKey);
+  const mode = useConverterDraft((s) => s.fromMode);
+  const toKey = useConverterDraft((s) => s.toKey);
+  const setFromKey = useConverterDraft((s) => s.setFromKey);
+  const setToKey = useConverterDraft((s) => s.setToKey);
 
   const isSource = variant === "from";
   const value = isSource ? fromKey : toKey;

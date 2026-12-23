@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, LogOut, UserRound } from "lucide-react";
+import { BarChart3, LibraryBig, LogOut, UserRound } from "lucide-react";
 import { useRef } from "react";
 import { logoutAction } from "@/app/(auth)/actions";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -92,9 +92,14 @@ export function Navbar() {
                     </Link>
                   )}
                   {firebaseUser && (
-                    <Link href="/account" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
-                      <UserRound size={16} aria-hidden="true" /> Hồ sơ cá nhân
-                    </Link>
+                    <>
+                      <Link href="/library" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
+                        <LibraryBig size={16} aria-hidden="true" /> Thư viện cá nhân
+                      </Link>
+                      <Link href="/account" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
+                        <UserRound size={16} aria-hidden="true" /> Hồ sơ cá nhân
+                      </Link>
+                    </>
                   )}
                   <form action={handleLogout}>
                     <button type="submit" className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-left text-sm hover:bg-card">

@@ -11,6 +11,21 @@ rules_version = '2';
 //
 // This collection contains only the owner's display name. Email, role, and
 // authentication state remain in Firebase Authentication and the existing API.
+//
+// Subcollection: profiles/{uid}/songs
+// Document ID: generated song ID
+// Fields:
+//   - title: string, required, non-blank, 1-120 characters
+//   - inputText: string, required, non-blank, 1-50,000 characters
+//   - fromKey: string, required, one of the 12 canonical sharp key names
+//   - toKey: string, required, one of the 12 canonical sharp key names
+//   - fromMode: null, "major", or "minor", required
+//   - autoSource: boolean, required
+//   - revision: lowercase UUID string, required and changed on every update
+//   - createdAt: timestamp, required and immutable
+//   - updatedAt: timestamp, required and set to request.time
+//
+// A song is private to the Firebase Authentication UID in its parent path.
 // ===============================================================
 
 service cloud.firestore {
@@ -37,11 +52,74 @@ service cloud.firestore {
         request.resource.data.updatedAt == request.time;
     }
 
+    function isCanonicalKey(key) {
+      return key in [
+        'C', 'C#', 'D', 'D#', 'E', 'F',
+        'F#', 'G', 'G#', 'A', 'A#', 'B'
+      ];
+    }
+
+    function isNonBlankString(value, minimum, maximum) {
+      return value is string &&
+        value.size() >= minimum &&
+        value.size() <= maximum &&
+        value.matches('(?s).*[^\\s\\p{Z}].*');
+    }
+
+    function isValidSong() {
+      return request.resource.data.keys().hasOnly([
+          'title', 'inputText', 'fromKey', 'toKey', 'fromMode',
+          'autoSource', 'revision', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.keys().hasAll([
+          'title', 'inputText', 'fromKey', 'toKey', 'fromMode',
+          'autoSource', 'revision', 'createdAt', 'updatedAt'
+        ]) &&
+        isNonBlankString(request.resource.data.title, 1, 120) &&
+        isNonBlankString(request.resource.data.inputText, 1, 50000) &&
+        request.resource.data.fromKey is string &&
+        isCanonicalKey(request.resource.data.fromKey) &&
+        request.resource.data.toKey is string &&
+        isCanonicalKey(request.resource.data.toKey) &&
+        (
+          request.resource.data.fromMode == null ||
+          request.resource.data.fromMode in ['major', 'minor']
+        ) &&
+        request.resource.data.autoSource is bool &&
+        request.resource.data.revision is string &&
+        request.resource.data.revision.matches(
+          '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        ) &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.updatedAt is timestamp;
+    }
+
     match /profiles/{profileId} {
       allow get: if isOwner(profileId);
       allow create: if isOwner(profileId) && isValidProfile();
       allow update: if isOwner(profileId) && isValidProfile();
       allow delete: if isOwner(profileId);
+
+      match /songs/{songId} {
+        // Queries must be explicitly paginated. The UI fetches at most one
+        // page of 20 songs plus one lookahead item.
+        allow list: if isOwner(profileId) &&
+          request.query.limit != null &&
+          request.query.limit > 0 &&
+          request.query.limit <= 21;
+        allow get: if isOwner(profileId);
+        allow create: if isOwner(profileId) &&
+          songId.matches('^[A-Za-z0-9]{20}$') &&
+          isValidSong() &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time;
+        allow update: if isOwner(profileId) &&
+          isValidSong() &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.revision != resource.data.revision &&
+          request.resource.data.updatedAt == request.time;
+        allow delete: if isOwner(profileId);
+      }
     }
 
     match /{document=**} {

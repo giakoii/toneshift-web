@@ -5,15 +5,18 @@ import { parseTokens, transposeParsedTokens, type Token } from "@/lib/transpose"
 
 export const MAX_INPUT_LENGTH = 50_000;
 
-interface ConverterStore {
+export interface ConverterDraft {
   inputText: string;
-  inputTokens: Token[];
-  outputText: string;
-  outputTokens: Token[];
   fromKey: string;
   fromMode: KeyMode | null;
   toKey: string;
   autoSource: boolean;
+}
+
+interface ConverterStore extends ConverterDraft {
+  inputTokens: Token[];
+  outputText: string;
+  outputTokens: Token[];
   detection: ReturnType<typeof detectKey> | null;
   setInputText: (text: string) => void;
   setFromKey: (key: string) => void;
@@ -47,76 +50,91 @@ function manualSource(state: ConverterStore, fromKey: string, fromMode: KeyMode 
   };
 }
 
-export const useConverterStore = create<ConverterStore>((set) => ({
+const emptyDraft: ConverterDraft = {
   inputText: "",
-  inputTokens: [],
-  outputText: "",
-  outputTokens: [],
   fromKey: "C",
   fromMode: null,
   toKey: "G",
   autoSource: true,
-  detection: null,
+};
 
-  setInputText: (text) =>
-    set((state) => {
-      const canAnalyse = text.length <= MAX_INPUT_LENGTH && Boolean(text.trim());
-      const inputTokens = canAnalyse ? parseTokens(text) : [];
-      const detection = canAnalyse ? detectKey(text, inputTokens) : null;
-      const source = state.autoSource
-        ? automaticSource(state.fromKey, detection)
-        : { fromKey: state.fromKey, fromMode: state.fromMode };
-      return {
-        inputText: text,
-        inputTokens,
-        detection,
-        ...source,
-        ...computeOutput(inputTokens, source.fromKey, state.toKey, source.fromMode),
-      };
-    }),
+function analyseInput(text: string) {
+  const canAnalyse = text.length <= MAX_INPUT_LENGTH && Boolean(text.trim());
+  const inputTokens = canAnalyse ? parseTokens(text) : [];
+  return { inputTokens, detection: canAnalyse ? detectKey(text, inputTokens) : null };
+}
 
-  setFromKey: (key) =>
-    set((state) => manualSource(state, key, key === state.fromKey ? state.fromMode : null)),
+export function createConverterStore(draft: ConverterDraft = emptyDraft) {
+  const { inputText, fromKey, fromMode, toKey, autoSource } = draft;
+  const analysis = analyseInput(inputText);
+  return create<ConverterStore>((set) => ({
+    inputText,
+    fromKey,
+    fromMode,
+    toKey,
+    autoSource,
+    ...analysis,
+    ...computeOutput(analysis.inputTokens, fromKey, toKey, fromMode),
+    setInputText: (text) =>
+      set((state) => {
+        const { inputTokens, detection } = analyseInput(text);
+        const source = state.autoSource
+          ? automaticSource(state.fromKey, detection)
+          : { fromKey: state.fromKey, fromMode: state.fromMode };
+        return {
+          inputText: text,
+          inputTokens,
+          detection,
+          ...source,
+          ...computeOutput(inputTokens, source.fromKey, state.toKey, source.fromMode),
+        };
+      }),
 
-  setFromMode: (mode) =>
-    set((state) => manualSource(state, state.fromKey, mode)),
+    setFromKey: (key) =>
+      set((state) => manualSource(state, key, key === state.fromKey ? state.fromMode : null)),
 
-  applySourceSuggestion: (key, mode) =>
-    set((state) => manualSource(state, key, mode)),
+    setFromMode: (mode) =>
+      set((state) => manualSource(state, state.fromKey, mode)),
 
-  setAutoSource: (enabled) =>
-    set((state) => {
-      if (!enabled) return { autoSource: false };
-      const source = automaticSource(state.fromKey, state.detection);
-      return {
-        autoSource: true,
-        ...source,
-        ...computeOutput(state.inputTokens, source.fromKey, state.toKey, source.fromMode),
-      };
-    }),
+    applySourceSuggestion: (key, mode) =>
+      set((state) => manualSource(state, key, mode)),
 
-  setToKey: (key) =>
-    set((state) => ({
-      toKey: key,
-      ...computeOutput(state.inputTokens, state.fromKey, key, state.fromMode),
-    })),
+    setAutoSource: (enabled) =>
+      set((state) => {
+        if (!enabled) return { autoSource: false };
+        const source = automaticSource(state.fromKey, state.detection);
+        return {
+          autoSource: true,
+          ...source,
+          ...computeOutput(state.inputTokens, source.fromKey, state.toKey, source.fromMode),
+        };
+      }),
 
-  swapKeys: () =>
-    set((state) => ({
-      autoSource: false,
-      fromKey: state.toKey,
-      fromMode: null,
-      toKey: state.fromKey,
-      ...computeOutput(state.inputTokens, state.toKey, state.fromKey, null),
-    })),
+    setToKey: (key) =>
+      set((state) => ({
+        toKey: key,
+        ...computeOutput(state.inputTokens, state.fromKey, key, state.fromMode),
+      })),
 
-  clearAll: () =>
-    set((state) => ({
-      inputText: "",
-      inputTokens: [],
-      outputText: "",
-      outputTokens: [],
-      detection: null,
-      ...(state.autoSource ? { fromKey: "C", fromMode: null } : {}),
-    })),
-}));
+    swapKeys: () =>
+      set((state) => ({
+        autoSource: false,
+        fromKey: state.toKey,
+        fromMode: null,
+        toKey: state.fromKey,
+        ...computeOutput(state.inputTokens, state.toKey, state.fromKey, null),
+      })),
+
+    clearAll: () =>
+      set((state) => ({
+        inputText: "",
+        inputTokens: [],
+        outputText: "",
+        outputTokens: [],
+        detection: null,
+        ...(state.autoSource ? { fromKey: "C", fromMode: null } : {}),
+      })),
+  }));
+}
+
+export const useConverterStore = createConverterStore();

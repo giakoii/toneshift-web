@@ -4,8 +4,11 @@ import { ArrowDown, ArrowRightLeft, CircleAlert, Music2, Trash2 } from "lucide-r
 import { useRef } from "react";
 import { SAMPLE_CHART } from "@/constants/sample-chart";
 import { formatKeyLabel } from "@/lib/key-spelling";
-import { MAX_INPUT_LENGTH, useConverterStore } from "@/store/converterStore";
+import type { LibrarySongTarget } from "@/lib/song-library";
+import { MAX_INPUT_LENGTH } from "@/store/converterStore";
+import SaveLibrarySongButton from "@/components/library/SaveLibrarySongButton";
 import ActionBar from "./ActionBar";
+import { useConverterDraft } from "./ConverterDraftProvider";
 import KeySelector from "./KeySelector";
 import SourceKeyControls from "./SourceKeyControls";
 import {
@@ -16,15 +19,20 @@ import {
   primaryActionClass,
 } from "./workbenchStyles";
 
-export default function ConverterPanel() {
-  const inputText = useConverterStore((s) => s.inputText);
-  const inputTokens = useConverterStore((s) => s.inputTokens);
-  const setInputText = useConverterStore((s) => s.setInputText);
-  const clearAll = useConverterStore((s) => s.clearAll);
-  const fromKey = useConverterStore((s) => s.fromKey);
-  const fromMode = useConverterStore((s) => s.fromMode);
-  const toKey = useConverterStore((s) => s.toKey);
-  const swapKeys = useConverterStore((s) => s.swapKeys);
+interface ConverterPanelProps {
+  savedSong?: LibrarySongTarget;
+  onSavedSong?: (song: LibrarySongTarget) => void;
+}
+
+export default function ConverterPanel({ savedSong, onSavedSong }: ConverterPanelProps) {
+  const inputText = useConverterDraft((s) => s.inputText);
+  const inputTokens = useConverterDraft((s) => s.inputTokens);
+  const setInputText = useConverterDraft((s) => s.setInputText);
+  const clearAll = useConverterDraft((s) => s.clearAll);
+  const fromKey = useConverterDraft((s) => s.fromKey);
+  const fromMode = useConverterDraft((s) => s.fromMode);
+  const toKey = useConverterDraft((s) => s.toKey);
+  const swapKeys = useConverterDraft((s) => s.swapKeys);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const clearDialogRef = useRef<HTMLDialogElement>(null);
   const focusSampleAfterClear = useRef(false);
@@ -62,13 +70,16 @@ export default function ConverterPanel() {
         className="grid gap-4 lg:grid-cols-[1fr_424px] lg:items-start lg:gap-6 lg:border-b lg:border-border lg:pb-4"
       >
         <div className="flex min-w-0 items-center justify-between gap-2 lg:block">
-          <div>
-            <h1 id="workbench-title" className="font-display text-2xl leading-8 font-bold lg:text-[32px] lg:leading-10">
-              Đổi tone cảm âm
+          <div className="min-w-0">
+            <h1 id="workbench-title" className="font-display text-2xl leading-8 font-bold wrap-anywhere lg:text-[32px] lg:leading-10">
+              {savedSong?.title ?? "Đổi tone cảm âm"}
             </h1>
             <p className="mt-1 hidden text-[13px] leading-5 text-muted-foreground lg:block">
               Chọn tone gốc và tone đích để chuyển hợp âm ngay khi chỉnh.
             </p>
+            <div className="mt-2">
+              <SaveLibrarySongButton canSave={hasInput && !overLimit} target={savedSong} onSaved={onSavedSong} />
+            </div>
           </div>
           <a
             href="#result-section"

@@ -5,7 +5,7 @@ import { Check, Copy, Download, Eye } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PerformanceMode from "@/components/performance/PerformanceMode";
 import { formatKeyLabel } from "@/lib/key-spelling";
-import { useConverterStore } from "@/store/converterStore";
+import { useConverterDraft } from "./ConverterDraftProvider";
 import SyntaxHighlighter from "./SyntaxHighlighter";
 import {
   paneClass,
@@ -20,10 +20,10 @@ interface ActionBarProps {
 }
 
 export default function ActionBar({ status }: ActionBarProps) {
-  const outputText = useConverterStore((s) => s.outputText);
-  const outputTokens = useConverterStore((s) => s.outputTokens);
-  const fromMode = useConverterStore((s) => s.fromMode);
-  const toKey = useConverterStore((s) => s.toKey);
+  const outputText = useConverterDraft((s) => s.outputText);
+  const outputTokens = useConverterDraft((s) => s.outputTokens);
+  const fromMode = useConverterDraft((s) => s.fromMode);
+  const toKey = useConverterDraft((s) => s.toKey);
   const [performing, setPerforming] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; action: "copy" | "download" | "error"; output: string } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

@@ -1,12 +1,32 @@
 import { deepStrictEqual, equal } from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { splitTokensByLine } from "@/lib/token-lines";
-import { MAX_INPUT_LENGTH, useConverterStore } from "@/store/converterStore";
+import { createConverterStore, MAX_INPUT_LENGTH, useConverterStore } from "@/store/converterStore";
 
 beforeEach(() => useConverterStore.setState(useConverterStore.getInitialState(), true));
 
 const noteValues = (tokens: { type: string; value: string }[]) =>
   tokens.filter((token) => token.type === "note").map((token) => token.value);
+
+test("restores a saved library song with its exact source, mode, and target", () => {
+  const inputText = "{key: Am}\r\n[Am] Một dòng\r\n[E7] Dòng tiếp theo";
+  const normal = useConverterStore.getState();
+  normal.setInputText("[C] Bản đang soạn");
+  const saved = createConverterStore({ inputText, fromKey: "E", fromMode: "minor", toKey: "G", autoSource: false });
+  const reopened = saved.getState();
+
+  equal(reopened.inputText, inputText);
+  equal(reopened.fromKey, "E");
+  equal(reopened.fromMode, "minor");
+  equal(reopened.toKey, "G");
+  equal(reopened.autoSource, false);
+  equal(reopened.detection?.autoTonic, "A");
+  equal(reopened.outputTokens.map((token) => token.value).join(""), reopened.outputText);
+  equal(reopened.outputText.includes("[Cm]"), true);
+
+  reopened.setInputText("[Em] Bản đã sửa");
+  equal(useConverterStore.getState().inputText, "[C] Bản đang soạn");
+});
 
 test("keeps transposed chords as tokens instead of re-parsing the output", () => {
   const store = useConverterStore.getState();

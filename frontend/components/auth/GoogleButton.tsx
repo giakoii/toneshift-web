@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useTransition, useCallback } from "react";
+import Image from "next/image";
 import Script from "next/script";
 import { useRouter } from "next/navigation";
 import { googleLoginAction } from "@/app/(auth)/actions";
@@ -47,7 +48,14 @@ function FirebaseGoogleButton() {
   }
 
   return (
-    <Button type="button" variant="outline" className="w-full" isLoading={isPending} onClick={handleClick}>
+    <Button
+      type="button"
+      variant="outline"
+      className="w-full bg-white hover:bg-neutral-50"
+      isLoading={isPending}
+      leftIcon={<Image src="/google-g.png" alt="" width={18} height={18} className="size-[18px] object-contain" />}
+      onClick={handleClick}
+    >
       Tiếp tục với Google
     </Button>
   );

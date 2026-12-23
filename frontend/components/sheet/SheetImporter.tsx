@@ -3,8 +3,9 @@
 import { CircleAlert, ClipboardPaste, FileMusic, FileUp, LoaderCircle } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { paperActionClass, primaryActionClass } from "@/components/converter/workbenchStyles";
-import { matchesScanContent, MAX_SCAN_BYTES, MAX_SHEET_FILE_BYTES, readScanMeter, readScanMeterScope, readScanTitle, SCAN_METER_HEADER, SCAN_METER_SCOPE_HEADER, SCAN_TITLE_HEADER, scanContentType } from "@/lib/sheet/files";
+import { matchesScanContent, MAX_SCAN_BYTES, MAX_SHEET_FILE_BYTES, readScanMeter, readScanMeterScope, readScanTitle, SCAN_METER_HEADER, SCAN_METER_SCOPE_HEADER, SCAN_TITLE_HEADER, scanContentType, sheetImageType } from "@/lib/sheet/files";
 import type { SheetScore } from "@/lib/sheet/types";
+import SheetImagePages, { type SheetImagePage } from "./SheetImagePages";
 import type { ParserReply } from "./sheetReader.worker";
 import SheetWorkspace from "./SheetWorkspace";
 
@@ -13,7 +14,7 @@ const musicXmlExtension = /\.(?:musicxml|mxl|xml)$/i;
 const mebibyte = 1024 * 1024;
 const pasteShortcut = "Ctrl+V (Windows) hoặc ⌘+V (Mac)";
 
-type ImportJob = { name: string; stage: "validating" | "reading" | "recognizing" };
+type ImportJob = { name: string; stage: "validating" | "reading" | "recognizing" | "creatingPdf" };
 type Scan = { file: File; selection: number; contentType: NonNullable<ReturnType<typeof scanContentType>> };
 type ImportFailure = { message: string; retryScan?: boolean };
 
@@ -21,12 +22,12 @@ const stageLabels: Record<ImportJob["stage"], string> = {
   validating: "Đang kiểm tra định dạng",
   reading: "Đang đọc MusicXML",
   recognizing: "Đang nhận dạng bản scan",
+  creatingPdf: "Đang tạo PDF",
 };
 
 function clipboardImageType(file: File) {
   if (file.type) return file.type.startsWith("image/") ? file.type : null;
-  const type = scanContentType(file.name);
-  return type?.startsWith("image/") ? type : null;
+  return sheetImageType(file.name);
 }
 
 function supportsPastedImage(type: string): type is "image/png" | "image/jpeg" {
@@ -100,12 +101,14 @@ export default function SheetImporter() {
   const active = useRef<AbortController | null>(null);
   const clipboardRead = useRef<AbortController | null>(null);
   const scanSelection = useRef(0);
+  const nextPageId = useRef(1);
   const [isDragging, setIsDragging] = useState(false);
   const [isReadingClipboard, setIsReadingClipboard] = useState(false);
   const [job, setJob] = useState<ImportJob | null>(null);
   const [failure, setFailure] = useState<ImportFailure | null>(null);
   const [status, setStatus] = useState("");
   const [attempt, setAttempt] = useState<Scan | null>(null);
+  const [pages, setPages] = useState<SheetImagePage[]>([]);
   const [imported, setImported] = useState<{ score: SheetScore; name: string; revision: number; scan?: Scan; titleSuggestion: string } | null>(null);
 
   useEffect(() => {
@@ -115,19 +118,40 @@ export default function SheetImporter() {
     };
   }, []);
 
-  function showClipboardError(message: string) {
+  function showSelectionError(message: string) {
     setStatus("");
     setFailure({ message });
   }
 
-  function importPastedImage(image: Blob, type: string) {
-    if (!supportsPastedImage(type)) {
-      showClipboardError("Ảnh dán cần ở định dạng PNG hoặc JPEG.");
+  function handleFiles(files: File[]) {
+    if (!files.length || active.current) return;
+    if (files.length === 1 && (!pages.length || !sheetImageType(files[0].name))) {
+      void importFile(files[0]);
       return;
     }
+    if (files.some((file) => !sheetImageType(file.name) || !file.size)) {
+      showSelectionError("Để ghép nhiều trang, hãy chọn các ảnh PNG hoặc JPEG có nội dung. Chọn riêng tệp PDF hoặc MusicXML.");
+      return;
+    }
+    const added = files.map((file) => ({ id: nextPageId.current++, file }));
+    setPages((current) => [...current, ...added]);
+    setAttempt(null);
+    setFailure(null);
+    setStatus(`Đã thêm ${added.length} trang ảnh.`);
+  }
 
-    const extension = type === "image/png" ? "png" : "jpg";
-    void importFile(new File([image], `anh-ban-nhac-da-dan.${extension}`, { type }));
+  function importPastedImages(images: { image: Blob; type: string }[]) {
+    if (images.some(({ type }) => !supportsPastedImage(type))) {
+      showSelectionError("Ảnh dán cần ở định dạng PNG hoặc JPEG.");
+      return;
+    }
+    const multiple = pages.length > 0 || images.length > 1;
+    const files = images.map(({ image, type }, index) => {
+      const extension = type === "image/png" ? "png" : "jpg";
+      const suffix = multiple ? `-${nextPageId.current + index}` : "";
+      return new File([image], `anh-ban-nhac-da-dan${suffix}.${extension}`, { type });
+    });
+    handleFiles(files);
   }
 
   const handlePagePaste = useEffectEvent((event: ClipboardEvent) => {
@@ -143,15 +167,11 @@ export default function SheetImporter() {
     });
     const images = candidates.flatMap((file) => {
       const type = clipboardImageType(file);
-      return type ? [{ file, type }] : [];
+      return type ? [{ image: file, type }] : [];
     });
     if (images.length === 0) return;
     event.preventDefault();
-    if (images.length > 1) {
-      showClipboardError("Chỉ dán một ảnh bản nhạc mỗi lần.");
-      return;
-    }
-    importPastedImage(images[0].file, images[0].type);
+    importPastedImages(images);
   });
 
   useEffect(() => {
@@ -166,7 +186,7 @@ export default function SheetImporter() {
     if (active.current || clipboardRead.current) return;
     const clipboard = navigator.clipboard;
     if (!clipboard?.read) {
-      showClipboardError(`Hãy dùng ${pasteShortcut} ngay trên trang để dán ảnh.`);
+      showSelectionError(`Hãy dùng ${pasteShortcut} ngay trên trang để dán ảnh.`);
       return;
     }
     const controller = new AbortController();
@@ -179,20 +199,19 @@ export default function SheetImporter() {
         const type = item.types.find(supportsPastedImage) ?? item.types.find((value) => value.startsWith("image/"));
         return type ? [{ item, type }] : [];
       });
-      if (images.length !== 1) {
-        showClipboardError(images.length ? "Chỉ dán một ảnh bản nhạc mỗi lần." : "Hãy sao chép một ảnh bản nhạc rồi dán lại.");
+      if (!images.length) {
+        showSelectionError("Hãy sao chép một ảnh bản nhạc rồi dán lại.");
         return;
       }
-      const { item, type } = images[0];
-      if (!supportsPastedImage(type)) {
-        showClipboardError("Ảnh dán cần ở định dạng PNG hoặc JPEG.");
+      if (images.some(({ type }) => !supportsPastedImage(type))) {
+        showSelectionError("Ảnh dán cần ở định dạng PNG hoặc JPEG.");
         return;
       }
-      const image = await item.getType(type);
-      if (!controller.signal.aborted && !active.current) importPastedImage(image, type);
+      const pasted = await Promise.all(images.map(async ({ item, type }) => ({ image: await item.getType(type), type })));
+      if (!controller.signal.aborted && !active.current) importPastedImages(pasted);
     } catch {
       if (!controller.signal.aborted && !active.current) {
-        showClipboardError(`Không đọc được bảng tạm. Hãy dùng ${pasteShortcut} ngay trên trang.`);
+        showSelectionError(`Không đọc được bảng tạm. Hãy dùng ${pasteShortcut} ngay trên trang.`);
       }
     } finally {
       clipboardRead.current = null;
@@ -286,6 +305,70 @@ export default function SheetImporter() {
     setStatus("Đã hủy nhập tệp.");
   }
 
+  function movePage(index: number, offset: -1 | 1) {
+    const destination = index + offset;
+    setPages((current) => {
+      if (destination < 0 || destination >= current.length) return current;
+      const ordered = [...current];
+      [ordered[index], ordered[destination]] = [ordered[destination], ordered[index]];
+      return ordered;
+    });
+    setAttempt(null);
+    setFailure(null);
+    setStatus(`Đã chuyển trang ${index + 1} đến vị trí ${destination + 1}.`);
+  }
+
+  function removePage(id: number) {
+    setPages((current) => current.filter((page) => page.id !== id));
+    setAttempt(null);
+    setFailure(null);
+    setStatus("Đã xóa một trang ảnh.");
+  }
+
+  async function createPagesPdf(recognize: boolean) {
+    if (!pages.length || active.current || clipboardRead.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setJob({ name: `${pages.length} trang ảnh`, stage: "creatingPdf" });
+    setAttempt(null);
+    setFailure(null);
+    setStatus("");
+
+    try {
+      const { createSheetImagePdf } = await import("@/lib/sheet/image-pdf");
+      const pdf = await createSheetImagePdf(pages.map(({ file }) => file), controller.signal);
+      if (active.current !== controller) return;
+
+      if (recognize) {
+        if (pdf.size > MAX_SCAN_BYTES) {
+          setFailure({ message: `PDF đã ghép vượt quá ${MAX_SCAN_BYTES / mebibyte} MiB. Hãy giảm dung lượng ảnh trước khi nhận dạng. Bạn vẫn có thể tải PDF.` });
+          return;
+        }
+        active.current = null;
+        await importFile(pdf);
+      } else {
+        const url = URL.createObjectURL(pdf);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = pdf.name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setStatus(`Đã tạo PDF gồm ${pages.length} trang.`);
+      }
+    } catch (error) {
+      if (active.current === controller) {
+        setFailure({ message: error instanceof Error ? error.message : "Không tạo được PDF từ các ảnh đã chọn." });
+      }
+    } finally {
+      if (active.current === controller) {
+        active.current = null;
+        setJob(null);
+      }
+    }
+  }
+
   return (
     <div className="grid gap-5 lg:gap-6">
       <section aria-labelledby="sheet-upload" className="rounded-xl border border-border bg-card p-4 lg:p-6">
@@ -307,29 +390,24 @@ export default function SheetImporter() {
             event.preventDefault();
             setIsDragging(false);
             if (active.current || clipboardRead.current) return;
-            const files = event.dataTransfer.files;
-            if (files.length > 1) {
-              setStatus("");
-              setFailure({ message: "Chọn hoặc thả mỗi lần một tệp bản nhạc." });
-              return;
-            }
-            if (files[0]) void importFile(files[0]);
+            handleFiles([...event.dataTransfer.files]);
           }}
         >
           <input
             ref={picker}
             type="file"
+            multiple
             accept={accept}
             className="hidden"
             onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
+              const files = [...(event.currentTarget.files ?? [])];
               event.currentTarget.value = "";
-              if (file) void importFile(file);
+              handleFiles(files);
             }}
           />
           <p className="text-sm font-semibold">Kéo thả tệp hoặc dán ảnh bản nhạc</p>
           <p id="sheet-formats" className="max-w-md text-xs/5 text-muted-foreground">
-            MusicXML (.musicxml, .mxl, .xml) tối đa {MAX_SHEET_FILE_BYTES / mebibyte} MiB. Ảnh PNG/JPEG hoặc PDF tối đa {MAX_SCAN_BYTES / mebibyte} MiB.
+            Chọn nhiều ảnh PNG/JPEG để sắp xếp và ghép trang. Khi nhận dạng, tệp ảnh hoặc PDF tối đa {MAX_SCAN_BYTES / mebibyte} MiB. MusicXML (.musicxml, .mxl, .xml) tối đa {MAX_SHEET_FILE_BYTES / mebibyte} MiB.
           </p>
           <div className="mt-1 flex flex-wrap justify-center gap-2">
             <button type="button" className={primaryActionClass} aria-describedby="sheet-formats" disabled={Boolean(job) || isReadingClipboard} onClick={() => picker.current?.click()}>
@@ -341,6 +419,10 @@ export default function SheetImporter() {
           </div>
           <p id="sheet-paste-help" className="text-xs/5 text-muted-foreground">Bạn cũng có thể dùng {pasteShortcut} ngay trên trang.</p>
         </div>
+        {pages.length > 0 && (
+          <SheetImagePages pages={pages} busy={Boolean(job) || isReadingClipboard} onMove={movePage} onRemove={removePage}
+            onCreate={(recognize) => void createPagesPdf(recognize)} />
+        )}
         <p className="mt-3 text-xs/5 text-muted-foreground">
           MusicXML được đọc ngay trong trình duyệt. Ảnh và PDF được gửi đến dịch vụ nhận dạng. Hãy kiểm tra lại các nốt nhận dạng từ bản scan.
         </p>

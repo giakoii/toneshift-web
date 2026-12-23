@@ -23,6 +23,11 @@ export function scanContentType(fileName: string): ScanContentType | null {
   return null;
 }
 
+export function sheetImageType(fileName: string) {
+  const type = scanContentType(fileName);
+  return type === "image/png" || type === "image/jpeg" ? type : null;
+}
+
 export function matchesScanContent(buffer: ArrayBuffer, type: ScanContentType): boolean {
   const bytes = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 8));
   return SCAN_SIGNATURES[type].every((byte, offset) => bytes[offset] === byte);

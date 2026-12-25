@@ -18,6 +18,9 @@ public class PathNormalizer {
 
     private static final Pattern SHARE_PATTERN = Pattern.compile("^/s/[A-Za-z0-9_-]+$");
     private static final Pattern COMMUNITY_PATTERN = Pattern.compile("^/community/[A-Za-z0-9_.-]+$");
+    private static final Pattern LIBRARY_PATTERN = Pattern.compile("^/library/[A-Za-z0-9_.~-]+$");
+    private static final Pattern SETLIST_PATTERN = Pattern.compile("^/setlists/(?!new$)[A-Za-z0-9_.~-]+$");
+    private static final Pattern SETLIST_PLAY_PATTERN = Pattern.compile("^/setlists/[A-Za-z0-9_.~-]+/play$");
     private static final Pattern SAFE_PATH = Pattern.compile("^(/[A-Za-z0-9._~-]+)*/?$");
     private static final Pattern DOT_SEGMENT = Pattern.compile("(^|/)\\.{1,2}(/|$)");
     private static final Pattern REPEATED_SLASHES = Pattern.compile("/{2,}");
@@ -52,6 +55,15 @@ public class PathNormalizer {
         }
         if (COMMUNITY_PATTERN.matcher(path).matches()) {
             return "/community/:slug";
+        }
+        if (LIBRARY_PATTERN.matcher(path).matches()) {
+            return "/library/:id";
+        }
+        if (SETLIST_PATTERN.matcher(path).matches()) {
+            return "/setlists/:id";
+        }
+        if (SETLIST_PLAY_PATTERN.matcher(path).matches()) {
+            return "/setlists/:id/play";
         }
         return path;
     }

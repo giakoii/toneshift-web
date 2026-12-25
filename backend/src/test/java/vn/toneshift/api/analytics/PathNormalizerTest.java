@@ -22,6 +22,26 @@ class PathNormalizerTest {
     }
 
     @Test
+    void normalizesCommunityPostIdsToTemplate() {
+        assertThat(normalizer.normalize("/community/aB3-_uid_AbCdEfGhIjKlMnOpQrSt")).isEqualTo("/community/:slug");
+    }
+
+    @Test
+    void normalizesLibraryAndSetlistIdsToTemplates() {
+        assertThat(normalizer.normalize("/library/AbCdEfGhIjKlMnOpQrSt")).isEqualTo("/library/:id");
+        assertThat(normalizer.normalize("/setlists/AbCdEfGhIjKlMnOpQrSt")).isEqualTo("/setlists/:id");
+        assertThat(normalizer.normalize("/setlists/AbCdEfGhIjKlMnOpQrSt/play/")).isEqualTo("/setlists/:id/play");
+        assertThat(normalizer.normalize("/library")).isEqualTo("/library");
+        assertThat(normalizer.normalize("/setlists")).isEqualTo("/setlists");
+    }
+
+    @Test
+    void keepsNewSetlistPageApartFromSetlistIds() {
+        assertThat(normalizer.normalize("/setlists/new")).isEqualTo("/setlists/new");
+        assertThat(normalizer.normalize("/setlists/newAbCdEfGhIjKlMnOp")).isEqualTo("/setlists/:id");
+    }
+
+    @Test
     void stripsQueryStringsAndHashes() {
         assertThat(normalizer.normalize("/converter?key=C#chords")).isEqualTo("/converter");
         assertThat(normalizer.normalize("/community?page=2&sort=new")).isEqualTo("/community");

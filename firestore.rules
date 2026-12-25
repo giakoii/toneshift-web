@@ -23,6 +23,9 @@ service cloud.firestore {
         value.size() <= maximum &&
         value.matches('(?s).*[^\\s\\p{Z}].*');
     }
+    function blocked() {
+      return exists(/databases/$(database)/documents/blockedUsers/$(request.auth.uid));
+    }
     function canonicalKey(value) {
       return value in [
         'C', 'C#', 'D', 'D#', 'E', 'F',
@@ -145,7 +148,7 @@ service cloud.firestore {
       return only([
           'ownerUid', 'songId', 'title', 'inputText', 'fromKey', 'toKey',
           'fromMode', 'autoSource', 'sourceRevision', 'status',
-          'createdAt', 'updatedAt'
+          'createdAt', 'updatedAt', 'ratingSum', 'ratingCount', 'ratingAverage'
         ]) &&
         request.resource.data.keys().hasAll([
           'ownerUid', 'songId', 'title', 'inputText', 'fromKey', 'toKey',
@@ -177,8 +180,70 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/communityPosts/$(post)) &&
         get(/databases/$(database)/documents/communityPosts/$(post)).data.ownerUid == request.auth.uid;
     }
+    // Rating totals on a post. Posts created before them have none until a
+    // moderator recomputes them.
+    function ratingFields() { return ['ratingSum', 'ratingCount', 'ratingAverage']; }
+    function validAggregate(data) {
+      return data.keys().hasAll(ratingFields()) &&
+        data.ratingSum is int && data.ratingCount is int &&
+        data.ratingCount >= 0 &&
+        data.ratingSum >= data.ratingCount &&
+        data.ratingSum <= data.ratingCount * 5 &&
+        data.ratingAverage ==
+          (data.ratingCount == 0 ? 0.0 : float(data.ratingSum) / data.ratingCount);
+    }
+    function emptyAggregate(data) {
+      return !data.keys().hasAny(ratingFields()) ||
+        (validAggregate(data) && data.ratingCount == 0);
+    }
+    // True when the post totals move by exactly what the rating document moves.
+    function totalsFollowRating(post, next, rating) {
+      return next.ratingCount == post.ratingCount -
+          (exists(rating) ? 1 : 0) + (existsAfter(rating) ? 1 : 0) &&
+        next.ratingSum == post.ratingSum -
+          (exists(rating) ? get(rating).data.score : 0) +
+          (existsAfter(rating) ? getAfter(rating).data.score : 0);
+    }
+    // Rating side: a rating cannot change unless the totals change with it.
+    function aggregateMatches(postId, uid) {
+      let path = /databases/$(database)/documents/communityPosts/$(postId);
+      return !exists(path) || !('ratingCount' in get(path).data) ||
+        totalsFollowRating(get(path).data, getAfter(path).data,
+          /databases/$(database)/documents/communityPosts/$(postId)/ratings/$(uid));
+    }
+    // Post side: the totals cannot change unless the caller's rating changes with them.
+    function raterAggregate(postId) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(ratingFields()) &&
+        resource.data.keys().hasAll(ratingFields()) &&
+        validAggregate(request.resource.data) &&
+        totalsFollowRating(resource.data, request.resource.data,
+          /databases/$(database)/documents/communityPosts/$(postId)/ratings/$(request.auth.uid));
+    }
+
+    function boundedLikes() {
+      return request.query.limit != null && request.query.limit > 0 &&
+        request.query.limit <= 1001;
+    }
+    function validAuthorName() {
+      return !('authorName' in request.resource.data) || (
+        nonBlank(request.resource.data.authorName, 1, 100) &&
+        (request.resource.data.authorName == request.auth.token.get('name', null) ||
+          (exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.displayName ==
+              request.resource.data.authorName))
+      );
+    }
+    // Comments and replies created before these features have no 'deleted' field.
+    function active(data) { return data.get('deleted', false) == false; }
+    function commentEdit() {
+      return resource.data.authorUid == request.auth.uid && active(resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['body', 'editedAt']) &&
+        nonBlank(request.resource.data.body, 1, 2000) &&
+        request.resource.data.editedAt == request.time;
+    }
     function validComment() {
-      return only(['authorUid', 'body', 'createdAt']) &&
+      return only(['authorUid', 'authorName', 'body', 'createdAt']) &&
+        validAuthorName() &&
         request.resource.data.keys().hasAll(['authorUid', 'body', 'createdAt']) &&
         request.resource.data.authorUid is string &&
         request.resource.data.authorUid == request.auth.uid &&
@@ -197,7 +262,8 @@ service cloud.firestore {
     }
     function validReport() {
       return only([
-          'postId', 'reporterUid', 'reason', 'status', 'createdAt', 'updatedAt'
+          'postId', 'reporterUid', 'reason', 'status', 'createdAt', 'updatedAt',
+          'commentId', 'replyId', 'commentBody'
         ]) &&
         request.resource.data.keys().hasAll([
           'postId', 'reporterUid', 'reason', 'status', 'createdAt', 'updatedAt'
@@ -208,6 +274,31 @@ service cloud.firestore {
         request.resource.data.status in ['open', 'resolved'] &&
         request.resource.data.createdAt is timestamp &&
         request.resource.data.updatedAt is timestamp;
+    }
+
+    // A comment report points at a top-level comment, or at a reply when replyId is set.
+    // It keeps a copy of the reported text, because the author can edit it later.
+    function reportableTarget(path) {
+      return exists(path) && get(path).data.authorUid != request.auth.uid && active(get(path).data) &&
+        request.resource.data.get('commentBody', null) == get(path).data.body;
+    }
+    function validReportTarget(reportId) {
+      let data = request.resource.data;
+      return published(data.postId) && (
+        !('commentId' in data) ?
+          (!('replyId' in data) && !('commentBody' in data) &&
+            reportId == data.postId + '_' + request.auth.uid &&
+            !postOwner(data.postId)) :
+        !('replyId' in data) ?
+          (songId(data.commentId) &&
+            reportId == data.postId + '_' + data.commentId + '_' + request.auth.uid &&
+            reportableTarget(
+              /databases/$(database)/documents/communityPosts/$(data.postId)/comments/$(data.commentId))) :
+          (songId(data.commentId) && songId(data.replyId) &&
+            reportId == data.postId + '_' + data.commentId + '_' + data.replyId + '_' + request.auth.uid &&
+            reportableTarget(
+              /databases/$(database)/documents/communityPosts/$(data.postId)/comments/$(data.commentId)/replies/$(data.replyId)))
+      );
     }
 
     match /profiles/{profileId} {
@@ -275,10 +366,12 @@ service cloud.firestore {
     match /communityPosts/{postId} {
       allow get: if ownPostPath(postId) || moderator() ||
         resource.data.status == 'published';
+      // Published posts may be read in larger pages for the bounded title/key search.
       allow list: if request.query.limit != null && request.query.limit > 0 &&
-        request.query.limit <= 21 &&
-        (resource.data.status == 'published' || moderator());
-      allow create: if authenticated() && validPost() &&
+        ((resource.data.status == 'published' && request.query.limit <= 101) ||
+          (moderator() && request.query.limit <= 21));
+      allow create: if authenticated() && !blocked() && validPost() &&
+        emptyAggregate(request.resource.data) &&
         matchesPostId(request.auth.uid, request.resource.data.songId, postId) &&
         request.resource.data.ownerUid == request.auth.uid &&
         request.resource.data.status == 'pending' &&
@@ -292,7 +385,8 @@ service cloud.firestore {
           request.resource.data.createdAt == resource.data.createdAt &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
         ) || (
-          postOwner(postId) && validPost() &&
+          postOwner(postId) && !blocked() && validPost() &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(ratingFields()) &&
           resource.data.status in ['rejected', 'withdrawn'] &&
           request.resource.data.status == 'pending' &&
           request.resource.data.updatedAt == request.time &&
@@ -309,26 +403,79 @@ service cloud.firestore {
             request.resource.data.status in ['published', 'rejected']) ||
            (resource.data.status == 'published' &&
             request.resource.data.status == 'hidden'))
+        ) || (
+          authenticated() && raterAggregate(postId)
+        ) || (
+          // One-time backfill / repair of the rating totals.
+          moderator() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(ratingFields()) &&
+          validAggregate(request.resource.data)
         );
       allow delete: if postOwner(postId);
     }
 
     match /communityPosts/{postId}/comments/{commentId} {
-      allow get: if published(postId);
-      allow list: if published(postId) && request.query.limit != null &&
+      allow get: if published(postId) || moderator();
+      allow list: if (published(postId) || moderator()) && request.query.limit != null &&
         request.query.limit > 0 && request.query.limit <= 21;
-      allow create: if authenticated() && published(postId) && validComment();
+      allow create: if authenticated() && !blocked() && published(postId) &&
+        songId(commentId) && validComment();
+      // Either the author edits the text, or the author/moderator leaves a
+      // tombstone so existing replies stay reachable.
+      allow update: if authenticated() && (
+          (!blocked() && published(postId) && commentEdit()) ||
+          ((resource.data.authorUid == request.auth.uid || moderator()) &&
+            only(['authorUid', 'body', 'createdAt', 'deleted']) &&
+            request.resource.data.authorUid == resource.data.authorUid &&
+            request.resource.data.createdAt == resource.data.createdAt &&
+            request.resource.data.body == '' &&
+            request.resource.data.deleted == true)
+        );
       allow delete: if authenticated() &&
         (resource.data.authorUid == request.auth.uid || moderator());
+
+      match /likes/{uid} {
+        allow get: if published(postId);
+        allow list: if published(postId) && boundedLikes();
+        allow create: if owner(uid) && !blocked() && published(postId) &&
+          exists(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)) &&
+          active(get(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)).data) &&
+          only(['createdAt']) && request.resource.data.createdAt == request.time;
+        allow delete: if owner(uid);
+      }
+
+      // Replies are one level deep: nothing below a reply except its likes.
+      match /replies/{replyId} {
+        allow get: if published(postId) || moderator();
+        allow list: if (published(postId) || moderator()) && request.query.limit != null &&
+          request.query.limit > 0 && request.query.limit <= 21;
+        allow create: if authenticated() && !blocked() && published(postId) &&
+          songId(replyId) && validComment() &&
+          exists(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)) &&
+          active(get(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)).data);
+        allow update: if authenticated() && !blocked() && published(postId) && commentEdit();
+        allow delete: if authenticated() &&
+          (resource.data.authorUid == request.auth.uid || moderator());
+
+        match /likes/{uid} {
+          allow get: if published(postId);
+          allow list: if published(postId) && boundedLikes();
+          allow create: if owner(uid) && !blocked() && published(postId) &&
+            exists(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)/replies/$(replyId)) &&
+            only(['createdAt']) && request.resource.data.createdAt == request.time;
+          allow delete: if owner(uid);
+        }
+      }
     }
 
     match /communityPosts/{postId}/ratings/{uid} {
-      allow get: if published(postId);
-      allow list: if published(postId);
-      allow create, update: if authenticated() && published(postId) &&
-        uid == request.auth.uid && !postOwner(postId) && validRating();
+      allow get: if published(postId) || owner(uid) || moderator();
+      allow list: if published(postId) || moderator();
+      allow create, update: if authenticated() && !blocked() && published(postId) &&
+        uid == request.auth.uid && !postOwner(postId) && validRating() &&
+        aggregateMatches(postId, uid);
       allow delete: if authenticated() &&
-        uid == request.auth.uid;
+        uid == request.auth.uid && aggregateMatches(postId, uid);
     }
 
     match /communityReports/{reportId} {
@@ -336,20 +483,46 @@ service cloud.firestore {
         (authenticated() && resource.data.reporterUid == request.auth.uid);
       allow list: if moderator() && request.query.limit != null &&
         request.query.limit > 0 && request.query.limit <= 21;
-      allow create: if authenticated() && validReport() &&
-        reportId == request.resource.data.postId + '_' + request.auth.uid &&
+      allow create: if authenticated() && !blocked() && validReport() &&
         request.resource.data.reporterUid == request.auth.uid &&
         request.resource.data.status == 'open' &&
         request.resource.data.createdAt == request.time &&
         request.resource.data.updatedAt == request.time &&
-        published(request.resource.data.postId) &&
-        !postOwner(request.resource.data.postId);
-      allow update: if moderator() && validReport() &&
-        resource.data.status == 'open' &&
-        request.resource.data.status == 'resolved' &&
-        request.resource.data.createdAt == resource.data.createdAt &&
-        request.resource.data.updatedAt == request.time &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+        validReportTarget(reportId);
+      allow update: if (
+          moderator() && validReport() &&
+          resource.data.status == 'open' &&
+          request.resource.data.status == 'resolved' &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        ) || (
+          // The reporter may reopen a resolved comment report once the text has changed.
+          authenticated() && !blocked() && validReport() &&
+          resource.data.reporterUid == request.auth.uid &&
+          resource.data.status == 'resolved' &&
+          request.resource.data.reporterUid == request.auth.uid &&
+          request.resource.data.status == 'open' &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time &&
+          'commentId' in request.resource.data &&
+          request.resource.data.get('commentBody', null) != resource.data.get('commentBody', null) &&
+          validReportTarget(reportId)
+        );
+    }
+
+    // Blocked users cannot submit posts, comment, reply, like, rate or report.
+    match /blockedUsers/{uid} {
+      allow get: if moderator() || owner(uid);
+      allow list: if moderator() && request.query.limit != null &&
+        request.query.limit > 0 && request.query.limit <= 21;
+      allow create: if moderator() &&
+        !exists(/databases/$(database)/documents/communityModerators/$(uid)) &&
+        only(['blockedBy', 'createdAt', 'name']) &&
+        request.resource.data.blockedBy == request.auth.uid &&
+        request.resource.data.createdAt == request.time &&
+        (!('name' in request.resource.data) || nonBlank(request.resource.data.name, 1, 100));
+      allow delete: if moderator();
     }
 
     match /communityModerators/{uid} {

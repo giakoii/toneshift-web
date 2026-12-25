@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { assertFails, initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import {
-  average, collection, count, deleteDoc, doc, getAggregateFromServer, getDoc, getDocs,
+  average, collection, count, deleteDoc, doc, getAggregateFromServer, getDoc, getDocs, orderBy, runTransaction,
   limit, query, serverTimestamp, setDoc, setLogLevel, updateDoc, where, writeBatch,
 } from "firebase/firestore";
 
@@ -173,4 +173,303 @@ test("community moderation protects drafts, enables engagement after approval, a
   remove.delete(ref);
   await remove.commit();
   await assertFails(getDoc(post(guest)));
+});
+
+async function publishPost(extra = {}) {
+  const { ref, ...snapshot } = await createSong();
+  const id = `${ownerUid}_${ref.id}`;
+  await setDoc(doc(owner, "communityPosts", id), {
+    ...snapshot, ...extra, status: "pending", createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  await updateDoc(doc(moderator, "communityPosts", id), { status: "published", updatedAt: serverTimestamp() });
+  return id;
+}
+
+const emptyTotals = { ratingSum: 0, ratingCount: 0, ratingAverage: 0 };
+const totals = (ratingSum, ratingCount) => ({ ratingSum, ratingCount, ratingAverage: ratingCount ? ratingSum / ratingCount : 0 });
+const signedIn = (uid, token) => environment.authenticatedContext(uid, token).firestore();
+const newId = () => doc(collection(guest, "ids")).id;
+
+test("comment names, edits, replies, tombstones and likes are enforced", async () => {
+  const id = await publishPost();
+  const readerUid = `named-${randomUUID()}`;
+  const reader = signedIn(readerUid, { name: "Tên đăng nhập" });
+  const path = ["communityPosts", id, "comments", newId()];
+  const comment = (db) => doc(db, ...path);
+  const reply = (db, replyId) => doc(db, ...path, "replies", replyId);
+  const value = (extra) => ({ authorUid: readerUid, body: "Hay quá", createdAt: serverTimestamp(), ...extra });
+
+  await assertFails(setDoc(comment(reader), value({ authorName: "Người khác" })));
+  await assertFails(setDoc(doc(reader, "communityPosts", id, "comments", "short"), value()));
+  await assertFails(setDoc(reply(reader, newId()), value()));
+  await setDoc(comment(reader), value({ authorName: "Tên đăng nhập" }));
+  await setDoc(doc(reader, "profiles", readerUid), { displayName: "Tên hồ sơ", updatedAt: serverTimestamp() });
+  await setDoc(doc(collection(reader, "communityPosts", id, "comments")), value({ authorName: "Tên hồ sơ" }));
+  await setDoc(doc(collection(reader, "communityPosts", id, "comments")), value());
+
+  await assertFails(updateDoc(comment(other), { body: "Sửa hộ", editedAt: serverTimestamp() }));
+  await assertFails(updateDoc(comment(moderator), { body: "Sửa hộ", editedAt: serverTimestamp() }));
+  await assertFails(updateDoc(comment(reader), { body: "Thiếu thời gian" }));
+  await assertFails(updateDoc(comment(reader), { body: " ", editedAt: serverTimestamp() }));
+  await assertFails(updateDoc(comment(reader), { body: "Đổi tên", authorName: "X", editedAt: serverTimestamp() }));
+  await updateDoc(comment(reader), { body: "Đã sửa", editedAt: serverTimestamp() });
+
+  const replyId = newId();
+  const answer = { authorUid: otherUid, body: "Đồng ý", createdAt: serverTimestamp() };
+  await assertFails(setDoc(reply(guest, replyId), answer));
+  await setDoc(reply(other, replyId), answer);
+  await assertFails(setDoc(doc(other, ...path, "replies", replyId, "replies", newId()), answer));
+  await assertFails(updateDoc(reply(reader, replyId), { body: "Sửa hộ", editedAt: serverTimestamp() }));
+  await updateDoc(reply(other, replyId), { body: "Rất đồng ý", editedAt: serverTimestamp() });
+  equal((await getDocs(query(collection(guest, ...path, "replies"), orderBy("createdAt"), limit(21)))).size, 1);
+
+  for (const base of [path, [...path, "replies", replyId]]) {
+    const like = (db, uid) => doc(db, ...base, "likes", uid);
+    const now = () => ({ createdAt: serverTimestamp() });
+    await assertFails(setDoc(like(guest, otherUid), now()));
+    await assertFails(setDoc(like(other, ownerUid), now()));
+    await assertFails(setDoc(like(other, otherUid), { createdAt: serverTimestamp(), extra: true }));
+    await setDoc(like(other, otherUid), now());
+    await assertFails(deleteDoc(like(reader, otherUid)));
+    const likes = collection(guest, ...base, "likes");
+    await assertFails(getDocs(likes));
+    await assertFails(getDocs(query(likes, limit(1002))));
+    await assertFails(getAggregateFromServer(likes, { total: count() }));
+    equal((await getAggregateFromServer(query(likes, limit(1001)), { total: count() })).data().total, 1);
+    equal((await getDocs(query(likes, limit(1001)))).size, 1);
+    await deleteDoc(like(other, otherUid));
+  }
+
+  const createdAt = (await getDoc(comment(guest))).data().createdAt;
+  const tombstone = { authorUid: readerUid, createdAt, body: "", deleted: true };
+  await assertFails(setDoc(comment(other), tombstone));
+  await assertFails(setDoc(comment(reader), { ...tombstone, body: "còn nội dung" }));
+  await setDoc(comment(reader), tombstone);
+  equal((await getDoc(reply(guest, replyId))).data().body, "Rất đồng ý");
+  await assertFails(updateDoc(comment(reader), { body: "Khôi phục", editedAt: serverTimestamp() }));
+  await assertFails(setDoc(reply(other, newId()), answer));
+  await assertFails(setDoc(doc(other, ...path, "likes", otherUid), { createdAt: serverTimestamp() }));
+  await assertFails(deleteDoc(reply(reader, replyId)));
+  await deleteDoc(reply(moderator, replyId));
+});
+
+test("comment and reply reports reach moderators only", async () => {
+  const id = await publishPost();
+  const commentId = newId();
+  const replyId = newId();
+  const base = ["communityPosts", id, "comments", commentId];
+  await setDoc(doc(other, ...base), { authorUid: otherUid, body: "Spam", createdAt: serverTimestamp() });
+  await setDoc(doc(other, ...base, "replies", replyId), { authorUid: otherUid, body: "Spam nữa", createdAt: serverTimestamp() });
+
+  const data = (reporterUid, extra) => ({
+    postId: id, reporterUid, reason: "Spam", status: "open",
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra,
+  });
+  const report = (db, reportId) => doc(db, "communityReports", reportId);
+  const mine = `${id}_${commentId}_${ownerUid}`;
+  await assertFails(setDoc(report(other, `${id}_${commentId}_${otherUid}`), data(otherUid, { commentId })));
+  await assertFails(setDoc(report(owner, `${id}_${ownerUid}`), data(ownerUid, { commentId })));
+  await assertFails(setDoc(report(owner, mine), data(ownerUid, { commentId: newId() })));
+  await assertFails(setDoc(report(owner, `${id}_${ownerUid}`), data(ownerUid, { replyId })));
+  // The report must carry an exact copy of the reported text.
+  await assertFails(setDoc(report(owner, mine), data(ownerUid, { commentId })));
+  await assertFails(setDoc(report(owner, mine), data(ownerUid, { commentId, commentBody: "Khác" })));
+  // The post owner may report comments on their own post.
+  await setDoc(report(owner, mine), data(ownerUid, { commentId, commentBody: "Spam" }));
+  const replyReport = `${id}_${commentId}_${replyId}_${ownerUid}`;
+  await setDoc(report(owner, replyReport), data(ownerUid, { commentId, replyId, commentBody: "Spam nữa" }));
+  await assertFails(getDoc(report(other, mine)));
+  const open = query(collection(moderator, "communityReports"), where("status", "==", "open"), orderBy("updatedAt", "desc"), limit(21));
+  equal((await getDocs(open)).docs.some((item) => item.id === replyReport), true);
+  const edit = (body) => updateDoc(doc(other, ...base), { body, editedAt: serverTimestamp() });
+  const again = (commentBody) => setDoc(report(owner, mine), data(ownerUid, { commentId, commentBody }));
+  // Not while the first report is still open, even after an edit.
+  await edit("Quảng cáo");
+  await assertFails(again("Quảng cáo"));
+  await edit("Spam");
+  await updateDoc(report(moderator, mine), { status: "resolved", updatedAt: serverTimestamp() });
+  // Nor after it is resolved, until the text changes.
+  await assertFails(again("Spam"));
+  await edit("Quảng cáo");
+  await assertFails(again("Spam"));
+  await assertFails(setDoc(report(other, mine), data(otherUid, { commentId, commentBody: "Quảng cáo" })));
+  await again("Quảng cáo");
+  equal((await getDoc(report(moderator, mine))).data().status, "open");
+  await updateDoc(report(moderator, mine), { status: "resolved", updatedAt: serverTimestamp() });
+  await edit("Spam");
+
+  // Moderators can still review comments after the post is hidden.
+  await updateDoc(doc(moderator, "communityPosts", id), { status: "hidden", updatedAt: serverTimestamp() });
+  equal((await getDoc(doc(moderator, ...base))).data().body, "Spam");
+  equal((await getDoc(doc(moderator, ...base, "replies", replyId))).data().body, "Spam nữa");
+  await assertFails(getDoc(doc(guest, ...base)));
+});
+
+test("blocked users cannot write and only moderators manage the block list", async () => {
+  const id = await publishPost(emptyTotals);
+  const badUid = `blocked-${randomUUID()}`;
+  const bad = signedIn(badUid);
+  const commentId = newId();
+  const base = ["communityPosts", id, "comments", commentId];
+  const text = () => ({ authorUid: badUid, body: "Xin chào", createdAt: serverTimestamp() });
+  await setDoc(doc(bad, ...base), text());
+  const ownReply = doc(bad, ...base, "replies", newId());
+  await setDoc(ownReply, text());
+  const badSong = doc(collection(bad, "profiles", badUid, "songs"));
+  const revision = randomUUID();
+  await setDoc(badSong, { ...chart, revision, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  const badPost = doc(bad, "communityPosts", `${badUid}_${badSong.id}`);
+  const postData = {
+    ...chart, ownerUid: badUid, songId: badSong.id, sourceRevision: revision, status: "pending",
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  };
+
+  const entry = (db, uid = badUid) => doc(db, "blockedUsers", uid);
+  const block = { blockedBy: moderatorUid, createdAt: serverTimestamp(), name: "Người spam" };
+  await assertFails(setDoc(entry(bad), block));
+  await assertFails(setDoc(entry(other), { ...block, blockedBy: otherUid }));
+  await assertFails(setDoc(entry(moderator, moderatorUid), block));
+  await assertFails(setDoc(entry(moderator), { ...block, blockedBy: otherUid }));
+  await setDoc(entry(moderator), block);
+  await assertFails(deleteDoc(entry(bad)));
+  await assertFails(getDoc(entry(other)));
+  equal((await getDoc(entry(bad))).exists(), true);
+  equal((await getDocs(query(collection(moderator, "blockedUsers"), orderBy("createdAt", "desc"), limit(21)))).size, 1);
+  await assertFails(getDocs(query(collection(other, "blockedUsers"), limit(21))));
+
+  await assertFails(setDoc(badPost, postData));
+  await assertFails(setDoc(doc(collection(bad, "communityPosts", id, "comments")), text()));
+  await assertFails(setDoc(doc(bad, ...base, "replies", newId()), text()));
+  await assertFails(updateDoc(doc(bad, ...base), { body: "Sửa", editedAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(bad, ...base, "likes", badUid), { createdAt: serverTimestamp() }));
+  const rate = writeBatch(bad);
+  rate.set(doc(bad, "communityPosts", id, "ratings", badUid), { score: 1, updatedAt: serverTimestamp() });
+  rate.update(doc(bad, "communityPosts", id), totals(1, 1));
+  await assertFails(rate.commit());
+  await assertFails(setDoc(doc(bad, "communityReports", `${id}_${badUid}`), {
+    postId: id, reporterUid: badUid, reason: "Spam", status: "open",
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
+
+  await assertFails(updateDoc(ownReply, { body: "Sửa", editedAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(bad, ...base, "replies", ownReply.id, "likes", badUid), { createdAt: serverTimestamp() }));
+
+  await deleteDoc(entry(moderator));
+  await setDoc(badPost, postData);
+  // Resubmitting a withdrawn post is a new submission, so it is blocked too.
+  await updateDoc(badPost, { status: "withdrawn", updatedAt: serverTimestamp() });
+  await setDoc(entry(moderator), block);
+  await assertFails(updateDoc(badPost, { status: "pending", updatedAt: serverTimestamp() }));
+  await deleteDoc(entry(moderator));
+  await updateDoc(badPost, { status: "pending", updatedAt: serverTimestamp() });
+  await setDoc(doc(bad, ...base, "likes", badUid), { createdAt: serverTimestamp() });
+});
+
+test("rating totals only move together with the matching rating write", async () => {
+  const forged = { ratingSum: 500, ratingCount: 100, ratingAverage: 5 };
+  await assertFails(publishPost(forged));
+  const id = await publishPost(emptyTotals);
+  const secondUid = `second-${randomUUID()}`;
+  const second = signedIn(secondUid);
+  const post = (db) => doc(db, "communityPosts", id);
+  const rating = (db, uid) => doc(db, "communityPosts", id, "ratings", uid);
+  const rate = (db, uid, score, next) => {
+    const batch = writeBatch(db);
+    if (score === null) batch.delete(rating(db, uid));
+    else batch.set(rating(db, uid), { score, updatedAt: serverTimestamp() });
+    if (next) batch.update(post(db), next);
+    return batch.commit();
+  };
+  const stored = async () => {
+    const { ratingSum, ratingCount, ratingAverage } = (await getDoc(post(guest))).data();
+    return { ratingSum, ratingCount, ratingAverage };
+  };
+
+  // Totals without a rating write, and a rating without totals.
+  await assertFails(updateDoc(post(other), totals(5, 1)));
+  await assertFails(updateDoc(post(owner), totals(5, 1)));
+  await assertFails(rate(other, otherUid, 4));
+  // Forged totals.
+  await assertFails(rate(other, otherUid, 4, totals(5, 1)));
+  await assertFails(rate(other, otherUid, 4, totals(8, 2)));
+  await assertFails(rate(other, otherUid, 4, { ...totals(4, 1), ratingAverage: 5 }));
+  await assertFails(rate(other, otherUid, 4, { ...totals(4, 1), title: "Đổi tên" }));
+  await rate(other, otherUid, 4, totals(4, 1));
+  await rate(second, secondUid, 5, totals(9, 2));
+  deepStrictEqual(await stored(), totals(9, 2));
+
+  await assertFails(rate(other, otherUid, 1, totals(9, 2)));
+  await assertFails(rate(other, otherUid, 1, totals(1, 1)));
+  await rate(other, otherUid, 2, totals(7, 2));
+  await assertFails(rate(other, otherUid, null));
+  await assertFails(rate(other, otherUid, null, totals(7, 2)));
+  await assertFails(updateDoc(post(other), totals(10, 2)));
+  await rate(other, otherUid, null, totals(5, 1));
+  deepStrictEqual(await stored(), totals(5, 1));
+
+  // The owner cannot reset totals by resubmitting, nor edit them.
+  await updateDoc(post(owner), { status: "withdrawn", updatedAt: serverTimestamp() });
+  await assertFails(updateDoc(post(owner), { status: "pending", updatedAt: serverTimestamp(), ...emptyTotals }));
+  await updateDoc(post(owner), { status: "pending", updatedAt: serverTimestamp() });
+  await updateDoc(post(moderator), { status: "published", updatedAt: serverTimestamp() });
+  const top = query(collection(guest, "communityPosts"), where("status", "==", "published"),
+    orderBy("ratingAverage", "desc"), orderBy("ratingCount", "desc"), limit(21));
+  equal((await getDocs(top)).docs[0].id, id);
+  await getDocs(query(collection(guest, "communityPosts"), where("status", "==", "published"), limit(101)));
+  await assertFails(getDocs(query(collection(guest, "communityPosts"), where("status", "==", "published"), limit(102))));
+});
+
+test("legacy posts stay rateable until a moderator backfills the totals", async () => {
+  const id = await publishPost();
+  const post = (db) => doc(db, "communityPosts", id);
+  const rating = doc(other, "communityPosts", id, "ratings", otherUid);
+  await setDoc(rating, { score: 3, updatedAt: serverTimestamp() });
+  await setDoc(rating, { score: 4, updatedAt: serverTimestamp() });
+  await deleteDoc(rating);
+  await setDoc(rating, { score: 4, updatedAt: serverTimestamp() });
+
+  // Raters cannot create the totals themselves.
+  const batch = writeBatch(other);
+  batch.set(rating, { score: 5, updatedAt: serverTimestamp() });
+  batch.update(post(other), totals(5, 1));
+  await assertFails(batch.commit());
+  await assertFails(updateDoc(post(other), totals(4, 1)));
+  await assertFails(updateDoc(post(owner), totals(4, 1)));
+  await assertFails(updateDoc(post(moderator), { ratingSum: 4, ratingCount: 1, ratingAverage: 5 }));
+  await assertFails(updateDoc(post(moderator), { ...totals(4, 1), title: "Đổi tên" }));
+  await updateDoc(post(moderator), totals(4, 1));
+
+  // Once backfilled, an unmatched rating write is rejected; a transaction works.
+  await assertFails(setDoc(rating, { score: 5, updatedAt: serverTimestamp() }));
+  await runTransaction(other, async (transaction) => {
+    await transaction.get(post(other));
+    transaction.set(rating, { score: 5, updatedAt: serverTimestamp() });
+    transaction.update(post(other), totals(5, 1));
+  });
+  equal((await getDoc(post(guest))).data().ratingAverage, 5);
+
+  // Submitting a deleted post again starts from zero and locks the old rater
+  // until a moderator recounts, which the client does before approving.
+  const songRef = doc(owner, "profiles", ownerUid, "songs", id.slice(ownerUid.length + 1));
+  const source = (await getDoc(songRef)).data();
+  const song = Object.fromEntries(Object.keys(chart).map((key) => [key, source[key]]));
+  await deleteDoc(post(owner));
+  await setDoc(post(owner), {
+    ...song, ownerUid, songId: songRef.id, sourceRevision: source.revision, status: "pending", ...emptyTotals,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  const rerate = () => {
+    const change = writeBatch(other);
+    change.set(rating, { score: 2, updatedAt: serverTimestamp() });
+    change.update(post(other), totals(2, 1));
+    return change.commit();
+  };
+  await updateDoc(post(moderator), totals(5, 1));
+  await updateDoc(post(moderator), { status: "published", updatedAt: serverTimestamp() });
+  await rerate();
+  deepStrictEqual((await getDoc(post(guest))).data().ratingSum, 2);
+
+  // A rating left behind by a deleted post can still be removed.
+  await deleteDoc(post(owner));
+  await deleteDoc(rating);
 });

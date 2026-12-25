@@ -9,6 +9,15 @@
       ]
     },
     {
+      "collectionGroup": "communityPosts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "ratingAverage", "order": "DESCENDING" },
+        { "fieldPath": "ratingCount", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "communityReports",
       "queryScope": "COLLECTION",
       "fields": [

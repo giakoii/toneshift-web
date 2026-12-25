@@ -7,7 +7,7 @@ import { ArrowDown, ArrowUp, Minus, Pause, Play, Plus, X } from "lucide-react";
 import { useAutoScroll, SPEED_STEP, MIN_SPEED, MAX_SPEED } from "@/hooks/useAutoScroll";
 import { useIsMounted } from "@/hooks/useIsMounted";
 import { useWakeLock } from "@/hooks/useWakeLock";
-import { splitTokensByLine } from "@/lib/token-lines";
+import { isChordLine, splitTokensByLine } from "@/lib/token-lines";
 import { isTablatureLine, type Token } from "@/lib/transpose";
 
 const FONT_SIZES = [16, 18, 20, 24, 28, 32, 40];
@@ -65,10 +65,7 @@ function StageChart({ tokens: allTokens, scale }: { tokens: Token[]; scale: numb
           );
         }
 
-        const isChordLine = containsChord && tokens.every((token) =>
-          token.type === "note" || !/\p{L}/u.test(token.value.replace(/(?:x\s*\d+|\d+\s*x)/gi, "")),
-        );
-        if (isChordLine) {
+        if (isChordLine(tokens)) {
           return (
             <pre key={index} className="whitespace-pre-wrap wrap-anywhere font-mono text-[calc(20px*var(--stage-font-scale))] leading-[1.3] font-bold text-[#F2C14E] md:text-[calc(26px*var(--stage-font-scale))] md:leading-[1.23]">
               {line}

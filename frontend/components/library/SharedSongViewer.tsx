@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import SyntaxHighlighter from "@/components/converter/SyntaxHighlighter";
+import PrintDocument from "@/components/print/PrintDocument";
 import Button from "@/components/ui/Button";
+import { CHROMATIC_SCALE } from "@/constants/musical-keys";
 import { formatKeyLabel } from "@/lib/key-spelling";
 import { getSharedSong, type SharedSong } from "@/lib/shared-songs";
 import { parseTokens, transposeParsedTokens } from "@/lib/transpose";
@@ -42,7 +44,9 @@ export default function SharedSongViewer({ code }: { code: string }) {
 
 function SharedContent({ song }: { song: SharedSong }) {
   const { firebaseUser } = useAuth();
-  const { title, inputText, fromKey, toKey, fromMode } = song;
+  const { title, inputText, fromKey, fromMode } = song;
+  // Temporary, on this screen only: the shared snapshot is never written back.
+  const [toKey, setToKey] = useState(song.toKey);
   const tokens = useMemo(() => transposeParsedTokens(parseTokens(inputText), fromKey, toKey, fromMode), [inputText, fromKey, toKey, fromMode]);
 
   async function copy() {
@@ -58,21 +62,37 @@ function SharedContent({ song }: { song: SharedSong }) {
     <article className="space-y-5">
       <header className="space-y-2">
         <h1 className="wrap-anywhere font-display text-3xl font-bold">{title}</h1>
-        <p className="font-mono text-sm text-muted-foreground print:text-black">
+        <p className="font-mono text-sm text-muted-foreground">
           {formatKeyLabel(fromKey, fromMode)} → {formatKeyLabel(toKey, fromMode)}
         </p>
       </header>
-      <div className="flex flex-wrap gap-2 print:hidden">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex items-center gap-2 text-sm">
+          Đổi tone tạm thời
+          <select
+            value={toKey}
+            onChange={(event) => setToKey(event.target.value)}
+            className="min-h-11 cursor-pointer rounded-lg border border-border bg-background px-2 font-mono text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            {CHROMATIC_SCALE.map((key) => (
+              <option key={key} value={key}>{formatKeyLabel(key, fromMode)}</option>
+            ))}
+          </select>
+        </label>
+        {toKey !== song.toKey && (
+          <Button type="button" variant="outline" onClick={() => setToKey(song.toKey)}>Về tone được chia sẻ</Button>
+        )}
         <Button type="button" variant="outline" onClick={copy}>Sao chép cảm âm</Button>
         <Button type="button" variant="outline" onClick={() => window.print()}>In hoặc lưu PDF</Button>
         {firebaseUser?.uid === song.ownerUid && <Button href={`/library/${song.songId}`}>Sửa bài trong thư viện</Button>}
       </div>
-      <div className="rounded-xl border border-border bg-card p-4 sm:p-6 print:border-none print:bg-white print:p-0 print:text-black">
+      <div className="rounded-xl border border-border bg-card p-4 sm:p-6">
         <SyntaxHighlighter tokens={tokens} />
       </div>
-      <Link href="/converter" className="inline-block rounded text-sm font-semibold text-primary hover:underline print:hidden">
+      <Link href="/converter" className="inline-block rounded text-sm font-semibold text-primary hover:underline">
         Đổi tone một bài khác
       </Link>
+      <PrintDocument title={title} toneLabel={formatKeyLabel(toKey, fromMode)} tokens={tokens} />
     </article>
   );
 }

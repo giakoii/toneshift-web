@@ -60,3 +60,33 @@
     );
   }
 }
+
+/* Printing a chart: only .print-area (and the boxes around it) reaches the paper. */
+@media print {
+  body:has(.print-area) *:not(.print-area, .print-area *, :has(.print-area)) {
+    display: none !important;
+  }
+
+  body:has(.print-area),
+  body:has(.print-area) :has(.print-area) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    overflow: visible !important;
+  }
+
+  html:has(.print-area),
+  body:has(.print-area),
+  body:has(.print-area) * {
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+  }
+}

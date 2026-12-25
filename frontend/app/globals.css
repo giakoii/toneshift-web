@@ -1,6 +1,15 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* `dark:` follows the theme toggle (data-theme on <html>), on screen only. */
+@custom-variant dark {
+  @media screen {
+    &:where([data-theme="dark"] *) {
+      @slot;
+    }
+  }
+}
+
 @theme inline {
   --font-sans: "Be Vietnam Pro", sans-serif;
   --font-display: "Playfair Display Variable", Georgia, serif;
@@ -16,6 +25,8 @@
   --color-border: var(--border);
   --color-card: var(--card);
   --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-scrim: var(--scrim);
 }
 
 :root {
@@ -30,6 +41,29 @@
   --border: #d6cfc0;
   --card: #f1ede0;
   --danger: #ba1a1a;
+  --danger-foreground: #fff;
+  --scrim: #232521;
+  --paper-rule: rgb(214 207 192 / 35%);
+}
+
+/* Screen only, so paper always gets the light palette. */
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --background: #1b1a17;
+    --foreground: #ece7da;
+    --primary: #f0967a;
+    --primary-foreground: #2a0f07;
+    --accent: #4a2a21;
+    --muted: #2e2b25;
+    --muted-foreground: #bdb4a4;
+    --border: #45413a;
+    --card: #24221e;
+    --danger: #ff9a92;
+    --danger-foreground: #3a0705;
+    --scrim: #000;
+    --paper-rule: rgb(214 207 192 / 7%);
+  }
 }
 
 @layer base {
@@ -56,7 +90,7 @@
     background-image: repeating-linear-gradient(
       to bottom,
       transparent 0 31px,
-      rgb(214 207 192 / 35%) 31px 32px
+      var(--paper-rule) 31px 32px
     );
   }
 }

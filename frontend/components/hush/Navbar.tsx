@@ -4,9 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BarChart3, LibraryBig, ListMusic, LogOut, UserRound } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { logoutAction } from "@/app/(auth)/actions";
+import { ModeratorLink } from "@/components/account/ModeratorLink";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { toast } from "@/store/toastStore";
 
 const navigation = [
@@ -24,12 +26,17 @@ export function Navbar() {
   const accountName = user?.name || firebaseUser?.displayName || firebaseUser?.email;
   const accountImage = user?.image ?? firebaseUser?.photoURL;
   const account = useRef<HTMLDetailsElement>(null);
+  // Check moderator access only once the menu has been opened.
+  const [menuOpened, setMenuOpened] = useState(false);
   const closeAccount = () => {
     if (account.current) account.current.open = false;
   };
 
   async function handleLogout() {
     try {
+      // The next person on a shared browser must not see this history.
+      const { clearHistory } = await import("@/components/converter/converterHistory");
+      clearHistory();
       const { signOutFirebase } = await import("@/lib/firebase-auth");
       await Promise.all([signOutFirebase(), logoutAction()]);
     } catch {
@@ -44,7 +51,7 @@ export function Navbar() {
     <header className="relative z-10 border-b border-border bg-background">
       <div className="mx-auto flex min-h-[60px] max-w-[1200px] items-center justify-between gap-1 px-3 sm:gap-4 sm:px-4 lg:min-h-[72px] lg:px-8">
         <Link href="/" aria-label="ToneShift – Trang chủ" className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md lg:gap-2">
-          <Image src="/notebook-mark.svg" alt="" width={28} height={28} className="size-5 lg:size-7" />
+          <Image src="/notebook-mark.svg" alt="" width={28} height={28} className="size-5 lg:size-7 dark:brightness-150" />
           <span className="hidden font-display text-[15px] font-bold min-[440px]:inline sm:text-lg lg:text-xl">ToneShift</span>
         </Link>
         <div className="flex min-w-0 items-center gap-1 sm:gap-3 lg:gap-5">
@@ -63,6 +70,9 @@ export function Navbar() {
           <details
             ref={account}
             className="relative shrink-0"
+            onToggle={(event) => {
+              if (event.currentTarget.open) setMenuOpened(true);
+            }}
             onBlur={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget)) closeAccount();
             }}
@@ -100,6 +110,7 @@ export function Navbar() {
                       <Link href="/setlists" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
                         <ListMusic size={16} aria-hidden="true" /> Setlist
                       </Link>
+                      {menuOpened && <ModeratorLink key={firebaseUser.uid} uid={firebaseUser.uid} onClick={closeAccount} />}
                       <Link href="/account" onClick={closeAccount} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-card">
                         <UserRound size={16} aria-hidden="true" /> Hồ sơ cá nhân
                       </Link>
@@ -117,6 +128,7 @@ export function Navbar() {
                   <Link href="/register" onClick={closeAccount} className="flex min-h-11 items-center rounded-md px-3 text-sm font-semibold text-primary hover:bg-card">Đăng ký</Link>
                 </>
               )}
+              <ThemeToggle />
             </div>
           </details>
         </div>

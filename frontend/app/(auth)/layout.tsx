@@ -9,7 +9,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           href="/"
           className="flex items-center justify-center gap-2 mb-8 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
         >
-          <Image src="/notebook-mark.svg" alt="" width={36} height={36} priority />
+          <Image src="/notebook-mark.svg" alt="" width={36} height={36} priority className="dark:brightness-150" />
           <span className="font-display font-bold text-2xl tracking-tight">ToneShift</span>
         </Link>
         <div className="rounded-xl border border-border bg-card p-8 shadow-sm">

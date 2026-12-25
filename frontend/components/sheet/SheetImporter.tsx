@@ -85,7 +85,7 @@ function ScanPreview({ scan, label }: { scan: Scan; label: string }) {
           {scan.contentType !== "application/pdf" && (
             // The image is an ephemeral URL to the selected local file.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={url} alt={`Bản scan ${scan.file.name}`} className="max-h-[65vh] max-w-full rounded-md object-contain object-left" />
+            <img src={url} alt={`Bản scan ${scan.file.name}`} className="max-h-[65vh] max-w-full rounded-md object-contain object-left dark:bg-white" />
           )}
           <a href={url} target="_blank" rel="noreferrer" className={`${paperActionClass} justify-self-start`}>
             Mở {scan.contentType === "application/pdf" ? "PDF" : "ảnh"} ở thẻ mới

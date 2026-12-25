@@ -38,7 +38,7 @@ export default function Home() {
               </p>
               <Link
                 href="/converter"
-                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-6 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-[#8a3822] sm:w-auto lg:px-8"
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-6 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-[#8a3822] dark:hover:bg-[#f7ae96] sm:w-auto lg:px-8"
               >
                 Đổi tone ngay <ArrowRight size={20} aria-hidden="true" />
               </Link>

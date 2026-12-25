@@ -65,7 +65,7 @@ export default function RegisterForm({ legacy }: { legacy: boolean }) {
       />
 
       {state.error && (
-        <p className="text-sm text-red-700" role="alert">
+        <p className="text-sm text-red-700 dark:text-red-300" role="alert">
           {state.error}
         </p>
       )}

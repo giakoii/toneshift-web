@@ -149,7 +149,7 @@ export default function LibraryList({ uid }: { uid: string }) {
                   <p className="text-sm text-foreground">Xóa bài này khỏi thư viện?</p>
                   <div className="flex gap-2">
                     <button type="button" onClick={() => setConfirmingId(null)} disabled={isDeleting} className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted disabled:opacity-60">Hủy</button>
-                    <button type="button" onClick={() => void removeSong(song)} disabled={isDeleting || isLoadingMore} className="min-h-10 rounded-lg bg-danger px-3 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60">
+                    <button type="button" onClick={() => void removeSong(song)} disabled={isDeleting || isLoadingMore} className="min-h-10 rounded-lg bg-danger px-3 text-sm font-semibold text-danger-foreground hover:opacity-90 disabled:opacity-60">
                       {isDeleting ? "Đang xóa…" : "Xóa bài"}
                     </button>
                   </div>

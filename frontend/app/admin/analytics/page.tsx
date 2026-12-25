@@ -90,7 +90,7 @@ export default async function AdminAnalyticsPage({ searchParams }: PageProps) {
       </div>
 
       {fetchError && (
-        <div role="alert" className="p-4 rounded-lg border border-red-700/30 bg-red-50 text-red-800 text-sm">
+        <div role="alert" className="p-4 rounded-lg border border-red-700/30 bg-red-50 text-red-800 text-sm dark:border-red-300/30 dark:bg-red-950/40 dark:text-red-200">
           {fetchError}
         </div>
       )}

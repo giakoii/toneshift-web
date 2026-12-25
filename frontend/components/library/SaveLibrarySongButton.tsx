@@ -92,7 +92,7 @@ export default function SaveLibrarySongButton({ canSave, target, onSaved }: Save
         ref={dialog}
         aria-labelledby="library-save-title"
         onCancel={(event) => { if (pending.current) event.preventDefault(); }}
-        className="fixed inset-0 m-auto w-[min(90vw,26rem)] rounded-xl border border-border bg-card p-6 text-foreground backdrop:bg-foreground/35"
+        className="fixed inset-0 m-auto w-[min(90vw,26rem)] rounded-xl border border-border bg-card p-6 text-foreground backdrop:bg-scrim/35"
       >
         <h2 id="library-save-title" className="font-display text-2xl font-bold">
           {target ? "Cập nhật bài đã lưu" : "Lưu vào thư viện"}

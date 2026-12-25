@@ -51,7 +51,7 @@ function FirebaseGoogleButton() {
     <Button
       type="button"
       variant="outline"
-      className="w-full bg-white hover:bg-neutral-50"
+      className="w-full bg-white hover:bg-neutral-50 dark:bg-card dark:hover:bg-muted"
       isLoading={isPending}
       leftIcon={<Image src="/google-g.png" alt="" width={18} height={18} className="size-[18px] object-contain" />}
       onClick={handleClick}
@@ -106,7 +106,7 @@ function LegacyGoogleButton() {
       <div
         id={containerId}
         ref={containerRef}
-        className="flex justify-center min-h-[44px]"
+        className="flex justify-center min-h-[44px] [color-scheme:light]"
         aria-busy={isPending}
       />
     </>

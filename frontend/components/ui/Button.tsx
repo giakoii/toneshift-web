@@ -30,7 +30,7 @@ const Button = ({
         secondary: "bg-card border border-border text-foreground hover:bg-card/80",
         outline: "border border-border text-foreground hover:bg-card",
         ghost: "text-muted-foreground hover:text-foreground hover:bg-card",
-        danger: "bg-red-500 text-white hover:bg-red-600 shadow-md"
+        danger: "bg-red-500 text-white hover:bg-red-600 shadow-md dark:bg-red-700 dark:hover:bg-red-800"
     };
 
     const sizeClasses = {

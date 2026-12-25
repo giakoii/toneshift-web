@@ -75,7 +75,7 @@ export default function LoginForm({ legacy }: { legacy: boolean }) {
         error={fieldError(state.fieldErrors, "password")}
       />
 
-      {state.error && <p className="text-sm text-red-700" role="alert">{state.error}</p>}
+      {state.error && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{state.error}</p>}
 
       <SubmitButton />
       {!legacy && (

@@ -47,25 +47,25 @@ function StaffPreview({ from, to }: { from: string; to: string }) {
         <g stroke="#8a726c" opacity={0.45}>
           {[18, 28, 38, 48, 58].map((y) => <path key={y} d={`M8 ${y}h504`} />)}
         </g>
-        <path d="M32 62c4 0 7-4 7-9 0-7-8-9-10-17s4-22 9-26c3 3 2 13-4 20S22 44 25 52s12 7 16 1-1-9-5-9-6 3-4 7M36 10v56" stroke="#232521" strokeWidth="2" strokeLinecap="round" />
-        <g fill="#232521" stroke="#232521" strokeWidth="1.6">
+        <path d="M32 62c4 0 7-4 7-9 0-7-8-9-10-17s4-22 9-26c3 3 2 13-4 20S22 44 25 52s12 7 16 1-1-9-5-9-6 3-4 7M36 10v56" className="stroke-foreground" strokeWidth="2" strokeLinecap="round" />
+        <g className="fill-foreground stroke-foreground" strokeWidth="1.6">
           <ellipse cx="84" cy="58" rx="5" ry="3.4" transform="rotate(-18 84 58)" />
           <ellipse cx="122" cy="48" rx="5" ry="3.4" transform="rotate(-18 122 48)" />
           <ellipse cx="160" cy="38" rx="5" ry="3.4" transform="rotate(-18 160 38)" />
           <path d="M89 58V26m38 22V18m38 20V12" />
         </g>
         <path d="M214 18v40m6-40v40" stroke="#8a726c" strokeWidth="1.5" />
-        <path d="M242 38h34l-7-6m7 6-7 6" stroke="#a44329" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-        <g fill="#a44329" stroke="#a44329" strokeWidth="1.6">
+        <path d="M242 38h34l-7-6m7 6-7 6" className="stroke-primary" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        <g className="fill-primary stroke-primary" strokeWidth="1.6">
           <ellipse cx="338" cy="43" rx="5" ry="3.4" transform="rotate(-18 338 43)" />
           <ellipse cx="378" cy="33" rx="5" ry="3.4" transform="rotate(-18 378 33)" />
           <ellipse cx="418" cy="23" rx="5" ry="3.4" transform="rotate(-18 418 23)" />
           <path d="M343 43V14m40 19V10m40 13v31" />
         </g>
-        <path d="M504 18v40" stroke="#232521" strokeWidth="1.5" />
-        <path d="M510 18v40" stroke="#232521" strokeWidth="3" />
-        <text x="72" y="13" fill="#56423d" className="font-mono text-[11px] font-bold">{from}</text>
-        <text x="305" y="13" fill="#a44329" className="font-mono text-[11px] font-bold">{to}</text>
+        <path d="M504 18v40" className="stroke-foreground" strokeWidth="1.5" />
+        <path d="M510 18v40" className="stroke-foreground" strokeWidth="3" />
+        <text x="72" y="13" className="fill-muted-foreground font-mono text-[11px] font-bold">{from}</text>
+        <text x="305" y="13" className="fill-primary font-mono text-[11px] font-bold">{to}</text>
       </svg>
     </div>
   );

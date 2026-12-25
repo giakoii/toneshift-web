@@ -14,7 +14,7 @@ function PagePreview({ file }: { file: File }) {
 
   // The preview uses a temporary URL for a local file.
   // eslint-disable-next-line @next/next/no-img-element
-  return <img ref={preview} alt="" loading="lazy" className="h-16 w-12 shrink-0 rounded bg-muted object-contain" />;
+  return <img ref={preview} alt="" loading="lazy" className="h-16 w-12 shrink-0 rounded bg-muted object-contain dark:bg-white" />;
 }
 
 export default function SheetImagePages({ pages, busy, onMove, onRemove, onCreate }: {

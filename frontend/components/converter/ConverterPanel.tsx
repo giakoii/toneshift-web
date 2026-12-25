@@ -5,11 +5,13 @@ import { useRef } from "react";
 import { SAMPLE_CHART } from "@/constants/sample-chart";
 import { formatKeyLabel } from "@/lib/key-spelling";
 import type { LibrarySongTarget } from "@/lib/song-library";
-import { MAX_INPUT_LENGTH } from "@/store/converterStore";
+import { MAX_INPUT_LENGTH, useConverterStore } from "@/store/converterStore";
 import SaveLibrarySongButton from "@/components/library/SaveLibrarySongButton";
 import ActionBar from "./ActionBar";
-import { useConverterDraft } from "./ConverterDraftProvider";
+import { useConverterDraft, useConverterDraftApi } from "./ConverterDraftProvider";
 import KeySelector from "./KeySelector";
+import RecentHistory from "./RecentHistory";
+import ShareSongButton from "./ShareSongButton";
 import SourceKeyControls from "./SourceKeyControls";
 import {
   paneClass,
@@ -33,6 +35,8 @@ export default function ConverterPanel({ savedSong, onSavedSong }: ConverterPane
   const fromMode = useConverterDraft((s) => s.fromMode);
   const toKey = useConverterDraft((s) => s.toKey);
   const swapKeys = useConverterDraft((s) => s.swapKeys);
+  // Library and setlist drafts use their own store: no history, and sharing lives beside the editor.
+  const isMainConverter = useConverterDraftApi() === useConverterStore;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const clearDialogRef = useRef<HTMLDialogElement>(null);
   const focusSampleAfterClear = useRef(false);
@@ -182,14 +186,20 @@ export default function ConverterPanel({ savedSong, onSavedSong }: ConverterPane
           </div>
         </article>
 
-        <ActionBar status={resultStatus} />
+        <ActionBar
+          status={resultStatus}
+          title={savedSong?.title}
+          shareAction={isMainConverter && <ShareSongButton disabled={!hasInput || overLimit} />}
+        />
       </section>
+
+      {isMainConverter && <RecentHistory />}
 
       <dialog
         ref={clearDialogRef}
         aria-labelledby="clear-dialog-title"
         aria-describedby="clear-dialog-description"
-        className="fixed inset-0 m-auto w-[min(90vw,26rem)] rounded-xl border border-border bg-card p-6 text-foreground backdrop:bg-foreground/35"
+        className="fixed inset-0 m-auto w-[min(90vw,26rem)] rounded-xl border border-border bg-card p-6 text-foreground backdrop:bg-scrim/35"
       >
         <h2 id="clear-dialog-title" className="font-display text-2xl">Xóa toàn bộ nội dung?</h2>
         <p id="clear-dialog-description" className="mt-2 text-sm leading-6 text-muted-foreground">

@@ -1,11 +1,14 @@
 "use client";
 
 import { AnimatePresence } from "framer-motion";
-import { Check, Copy, Download, Eye } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Copy, Download, Eye, Printer } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import PerformanceMode from "@/components/performance/PerformanceMode";
+import PrintDocument from "@/components/print/PrintDocument";
 import { formatKeyLabel } from "@/lib/key-spelling";
+import { filterTokensByView, type ViewMode } from "@/lib/token-lines";
 import { useConverterDraft } from "./ConverterDraftProvider";
+import { directiveTitle } from "./converterHistory";
 import SyntaxHighlighter from "./SyntaxHighlighter";
 import {
   paneClass,
@@ -15,15 +18,26 @@ import {
   primaryActionClass,
 } from "./workbenchStyles";
 
+const VIEW_OPTIONS: [ViewMode, string][] = [
+  ["both", "Cả hai"],
+  ["chords", "Hợp âm"],
+  ["lyrics", "Lời"],
+];
+
 interface ActionBarProps {
   status: string;
+  title?: string;
+  shareAction?: ReactNode;
 }
 
-export default function ActionBar({ status }: ActionBarProps) {
+export default function ActionBar({ status, title, shareAction }: ActionBarProps) {
   const outputText = useConverterDraft((s) => s.outputText);
   const outputTokens = useConverterDraft((s) => s.outputTokens);
   const fromMode = useConverterDraft((s) => s.fromMode);
   const toKey = useConverterDraft((s) => s.toKey);
+  const [view, setView] = useState<ViewMode>("both");
+  const shownTokens = useMemo(() => filterTokensByView(outputTokens, view), [outputTokens, view]);
+  const shownText = useMemo(() => shownTokens.map((token) => token.value).join(""), [shownTokens]);
   const [performing, setPerforming] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; action: "copy" | "download" | "error"; output: string } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -33,7 +47,7 @@ export default function ActionBar({ status }: ActionBarProps) {
 
   function showFeedback(action: "copy" | "download" | "error", text: string) {
     if (timerRef.current) clearTimeout(timerRef.current);
-    setFeedback({ action, text, output: outputText });
+    setFeedback({ action, text, output: shownText });
     timerRef.current = setTimeout(() => setFeedback(null), 2200);
   }
 
@@ -43,7 +57,7 @@ export default function ActionBar({ status }: ActionBarProps) {
 
   async function handleCopy() {
     try {
-      await navigator.clipboard.writeText(outputText);
+      await navigator.clipboard.writeText(shownText);
       showFeedback("copy", "Đã sao chép hợp âm mới");
     } catch {
       showFeedback("error", "Không thể sao chép. Hãy chọn và sao chép thủ công.");
@@ -51,7 +65,7 @@ export default function ActionBar({ status }: ActionBarProps) {
   }
 
   function handleDownload() {
-    const blob = new Blob([outputText], { type: "text/plain;charset=utf-8" });
+    const blob = new Blob([shownText], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -63,7 +77,7 @@ export default function ActionBar({ status }: ActionBarProps) {
     showFeedback("download", "Đã lưu bản chép (.txt)");
   }
 
-  const currentFeedback = feedback?.output === outputText ? feedback : null;
+  const currentFeedback = feedback?.output === shownText ? feedback : null;
   const copied = currentFeedback?.action === "copy";
   const CopyIcon = copied ? Check : Copy;
 
@@ -84,7 +98,7 @@ export default function ActionBar({ status }: ActionBarProps) {
         <button
           id="action-download"
           type="button"
-          disabled={!outputText}
+          disabled={!shownText}
           onClick={handleDownload}
           className={`${paperActionClass} shrink-0`}
         >
@@ -93,14 +107,28 @@ export default function ActionBar({ status }: ActionBarProps) {
         </button>
       </header>
 
+      <div role="group" aria-label="Nội dung hiển thị" className="flex gap-1">
+        {VIEW_OPTIONS.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={view === value}
+            onClick={() => setView(value)}
+            className="min-h-11 rounded-lg border border-border bg-background px-3 text-sm font-semibold hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:text-primary"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="relative min-h-[220px] flex-1 rounded-lg border border-border bg-background lg:min-h-[380px]">
         <div
           aria-label="Nội dung đã chuyển tone"
           role="region"
-          tabIndex={outputText ? 0 : undefined}
+          tabIndex={shownText ? 0 : undefined}
           className="max-h-[min(55vh,32rem)] overflow-auto rounded-lg p-2 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary lg:absolute lg:inset-0 lg:max-h-none lg:p-4"
         >
-          <SyntaxHighlighter tokens={outputTokens} />
+          <SyntaxHighlighter tokens={shownTokens} />
         </div>
       </div>
 
@@ -111,17 +139,28 @@ export default function ActionBar({ status }: ActionBarProps) {
         >
           {currentFeedback?.text ?? status}
         </p>
-        <div className="grid grid-cols-2 gap-2 lg:flex lg:shrink-0">
+        <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap">
           <button
             id="action-copy"
             type="button"
-            disabled={!outputText}
+            disabled={!shownText}
             onClick={handleCopy}
             className={paperActionClass}
           >
             <CopyIcon aria-hidden="true" className="size-[18px] shrink-0" />
             Sao chép
           </button>
+          <button
+            id="action-print"
+            type="button"
+            disabled={!shownText}
+            onClick={() => window.print()}
+            className={paperActionClass}
+          >
+            <Printer aria-hidden="true" className="size-[18px] shrink-0" />
+            In / PDF
+          </button>
+          {shareAction}
           <button
             id="action-perform"
             type="button"
@@ -134,6 +173,12 @@ export default function ActionBar({ status }: ActionBarProps) {
           </button>
         </div>
       </footer>
+
+      <PrintDocument
+        title={title ?? directiveTitle(outputText)}
+        toneLabel={toneLabel}
+        tokens={shownTokens}
+      />
 
       <AnimatePresence>
         {performing && (

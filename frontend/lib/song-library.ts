@@ -49,6 +49,20 @@ export async function listLibrarySongs(uid: string, cursor?: LibraryCursor) {
   return { songs, nextCursor: docs.length > PAGE_SIZE ? page.at(-1) : undefined };
 }
 
+/** Contents of every saved song, used to skip duplicates when importing. */
+export async function listLibraryDrafts(uid: string): Promise<ConverterDraft[]> {
+  // Pages of PAGE_SIZE + 1 stay within the list limit in firestore.rules.
+  const ordered = query(songsCollection(uid), orderBy("updatedAt", "desc"), limit(PAGE_SIZE + 1));
+  const drafts: ConverterDraft[] = [];
+  let cursor: LibraryCursor | undefined;
+  do {
+    const { docs } = await getDocs(cursor ? query(ordered, startAfter(cursor)) : ordered);
+    drafts.push(...docs.map((snapshot) => snapshot.data() as LibrarySongRecord));
+    cursor = docs.length > PAGE_SIZE ? docs.at(-1) : undefined;
+  } while (cursor);
+  return drafts;
+}
+
 export async function getLibrarySong(uid: string, id: string): Promise<LibrarySong | null> {
   const snapshot = await getDoc(doc(songsCollection(uid), id));
   if (!snapshot.exists()) return null;

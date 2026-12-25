@@ -59,12 +59,20 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+        # Cấu hình Firebase Web (công khai), được nhúng vào bundle lúc build
+        NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}
+        NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
+        NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
+        NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:-}
     container_name: toneshift-frontend
     restart: unless-stopped
     depends_on:
       - backend
     environment:
       API_BASE_URL: http://backend:8080
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL}
       SESSION_SECRET: ${SESSION_SECRET}
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET}
       OMR_WORKER_URL: ${OMR_WORKER_URL:-}

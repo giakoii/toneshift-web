@@ -52,6 +52,24 @@
 | `SESSION_SECRET` | Runtime (Server) | **Có** | Base64 của đúng 32 bytes | Khóa mã hóa AES-256-GCM cho cookie session người dùng. |
 | `INTERNAL_API_SECRET` | Runtime (Server) | **Có** | String $\ge$ 32 ký tự | Khóa bí mật gửi trong header `X-Internal-Secret` sang Spring Boot. Phải khớp với backend. |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID`| Build-time (Client) | **Có** | String | Client ID Google để render nút đăng nhập Google ở trình duyệt. Phải khớp với backend. |
+| `PUBLIC_WEB_URL` | Runtime (Server) | **Có** | URL | Domain công khai dùng trong `robots.txt` và `sitemap.xml`. Mặc định `http://localhost:3000`. |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` | Build-time (Client) | **Có** | String | API key của Firebase Web app. |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | Build-time (Client) | **Có** | String | Auth domain. |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | Build-time (Client) | **Có** | String | Project ID. |
+| `NEXT_PUBLIC_FIREBASE_APP_ID` | Build-time (Client) | **Có** | String | App ID. |
+| `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` | Build-time (Client) | Không | String | Storage bucket. |
+| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Build-time (Client) | Không | String | Messaging sender ID. |
+| `OMR_WORKER_URL` | Runtime (Server) | Không | URL | Địa chỉ `omr-worker` để nhận dạng PDF/ảnh. Khi bật profile `omr`: `http://omr-worker:8080`. Trống thì tắt nhận dạng. |
+| `OMR_WORKER_TOKEN` | Runtime (Server) | Khi dùng OMR | String | Token Bearer giữa frontend và worker, phải giống nhau ở hai service. |
+
+Các biến `NEXT_PUBLIC_FIREBASE_*` là cấu hình công khai (không phải secret), lấy từ Firebase Console. Compose truyền chúng làm build args từ `--env-file`; đổi giá trị thì phải build lại image frontend.
+
+### 2.3 OMR Worker (`omr-worker`, profile `omr`)
+
+| Tên biến | Bắt buộc | Mặc định | Mô tả |
+|---|---|---|---|
+| `OMR_WORKER_TOKEN` | **Có** | *(trống)* | Token xác thực request; thiếu thì worker dừng ngay. |
+| `OMR_WORKER_TIMEOUT_MS` | Không | `90000` | Thời gian tối đa cho một lượt nhận dạng (1–300000 ms). Compose hiện không truyền biến này. |
 
 ---
 

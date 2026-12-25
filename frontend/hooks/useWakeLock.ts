@@ -18,8 +18,12 @@ export function useWakeLock(active: boolean, onUnsupported?: () => void) {
 
     let sentinel: WakeLockSentinel | null = null;
     let cancelled = false;
+    let pending = false;
 
     const request = async () => {
+      // Avoid holding two locks if visibility flips while a request is in flight.
+      if (pending) return;
+      pending = true;
       try {
         const lock = await navigator.wakeLock.request("screen");
         if (cancelled) {
@@ -29,11 +33,13 @@ export function useWakeLock(active: boolean, onUnsupported?: () => void) {
         sentinel = lock;
       } catch {
         onUnsupported?.();
+      } finally {
+        pending = false;
       }
     };
 
     const handleVisibility = () => {
-      if (document.visibilityState === "visible" && !sentinel?.released) {
+      if (document.visibilityState === "visible" && (!sentinel || sentinel.released)) {
         void request();
       }
     };

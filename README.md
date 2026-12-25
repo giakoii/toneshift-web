@@ -21,16 +21,17 @@ Sổ tay hợp âm trực tuyến cho người chơi nhạc Việt Nam. Dán l�
 
 | Tính năng | Trang | Mô tả |
 |---|---|---|
-| Đổi tone hợp âm | `/converter` | Nhận hợp âm Western (`Am`, `F#m7/C#`) và tên nốt tiếng Việt (`Sol`, `Đô7`, `La#m`). Lời bài hát và dòng tab được giữ nguyên. |
+| Đổi tone hợp âm | `/converter` | Nhận hợp âm Western (`Am`, `F#m7/C#`) và tên nốt tiếng Việt (`Sol`, `Đô7`, `La#m`). Lời bài hát và dòng tab được giữ nguyên. Xem cả hai, chỉ hợp âm hoặc chỉ lời; nhớ tone và 10 bản gần đây; in/PDF; chia sẻ ngay từ trang này. |
 | Tự nhận diện tone gốc | `/converter` | Đọc `{key: Em}` nếu có, nếu không thì đoán từ hợp âm và nốt. Khi chưa đủ chắc chắn sẽ gợi ý vài tone để chọn. |
 | Viết tên nốt theo tone | `/converter`, `/sheet` | Dùng thăng hay giáng theo hoá biểu của tone đích, kể cả bậc 6 và 7 nâng của giọng thứ (ví dụ `F##` trong G#m). |
 | Chế độ biểu diễn | `/performance` | Chữ lớn, tự cuộn, chỉnh tốc độ và cỡ chữ, giữ màn hình sáng khi trình duyệt hỗ trợ. |
 | Đọc và đổi tone sheet | `/sheet` | Đọc trực tiếp MusicXML (`.musicxml`, `.xml`, `.mxl`). Ảnh và PDF bản nhạc in được nhận dạng bằng Audiveris. Có thể chọn hoặc dán nhiều ảnh trang, sắp xếp rồi ghép thành PDF để tải về hoặc nhận dạng. Có rà soát, sửa nốt, nghe thử bản gốc và bản đã đổi tone. |
-| Tài khoản | `/login`, `/register`, `/account` | Đăng ký, đăng nhập bằng email hoặc Google qua Firebase Auth, quản lý hồ sơ. |
+| Tài khoản | `/login`, `/register`, `/account` | Đăng ký, đăng nhập bằng email hoặc Google qua Firebase Auth, quản lý hồ sơ, đổi mật khẩu. |
 | Thư viện cá nhân | `/library` | Lưu bài và kết quả đổi tone vào tài khoản (Firestore). |
-| Setlist | `/setlists`, `/setlists/[id]/play` | Sắp xếp bài trong thư viện cho một buổi diễn (tối đa 30 bài), rồi mở màn hình diễn và chuyển bài bằng nút, phím mũi tên hoặc vuốt. |
-| Link chia sẻ | `/s/[code]` | Tạo hoặc thu hồi link chỉ xem của một bài đã lưu. |
-| Cộng đồng | `/community` | Đăng bài, bình luận, chấm điểm, báo cáo. Bài chỉ hiện công khai sau khi được duyệt tại `/admin/community`. |
+| Setlist | `/setlists`, `/setlists/[id]/play` | Sắp xếp bài trong thư viện cho một buổi diễn (tối đa 30 bài), rồi mở màn hình diễn và chuyển bài bằng nút, phím mũi tên hoặc vuốt. Sắp xếp bằng kéo thả. |
+| Link chia sẻ | `/s/[code]` | Tạo hoặc thu hồi link chỉ xem của một bài đã lưu; người xem đổi tone tạm được. |
+| Cộng đồng | `/community` | Đăng bài, tìm và lọc theo tone, sắp xếp mới nhất hoặc điểm cao, bình luận (sửa, trả lời, thích, báo cáo), chấm điểm. Bài chỉ hiện công khai sau khi được duyệt tại `/admin/community`; moderator có thể khoá người dùng. |
+| Giao diện | menu Tài khoản | Sáng, tối hoặc theo hệ thống. |
 | Thống kê truy cập | `/admin/analytics` | Lượt xem theo ngày và trang hay được xem, lấy từ backend Spring Boot. Chỉ dành cho tài khoản legacy (`/login?legacy=1`) có vai trò `ADMIN` trong PostgreSQL. |
 
 ## Ảnh màn hình
@@ -204,7 +205,7 @@ Frontend (`frontend/.env.local`, mẫu ở [`frontend/.env.example`](frontend/.e
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Đăng nhập Google qua backend | Phải khớp `GOOGLE_CLIENT_ID` của backend. |
 | `OMR_WORKER_URL`, `OMR_WORKER_TOKEN` | Nhận dạng PDF/ảnh | Chỉ dùng ở server. |
 
-Biến của backend và stack triển khai: xem [`backend/.env.example`](backend/.env.example) và [`docs/deployment/Environment-Variables.md`](docs/deployment/Environment-Variables.md) (tài liệu này chưa liệt kê các biến Firebase và OMR).
+Biến của backend và stack triển khai: xem [`backend/.env.example`](backend/.env.example) và [`docs/deployment/Environment-Variables.md`](docs/deployment/Environment-Variables.md).
 
 ## Kiểm thử
 
@@ -240,7 +241,9 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml --profile omr up 
 
 Luôn truyền `--env-file`. Nếu thiếu, các secret sẽ rỗng và service dừng ngay khi khởi động. Khi bật profile `omr`, đặt `OMR_WORKER_URL=http://omr-worker:8080`.
 
-> **Lưu ý:** `frontend/Dockerfile` và `docker-compose.prod.yml` hiện chưa truyền các biến `NEXT_PUBLIC_FIREBASE_*` vào lúc build. Vì vậy bản triển khai bằng Compose chưa dùng được đăng nhập Firebase, thư viện, setlist, chia sẻ và cộng đồng; trang đăng nhập chuyển sang tài khoản legacy.
+Đặt các biến `NEXT_PUBLIC_FIREBASE_*` trong `.env.prod`: chúng được nhúng vào bản build của frontend.
+
+Khi nâng cấp từ bản cũ: triển khai rules và index trước, rồi tới frontend. Sau đó một moderator bấm "Tính lại điểm đánh giá" trong `/admin/community` để bài cũ xuất hiện ở mục "Điểm cao".
 
 Khi phát hành các tính năng dùng Firestore, triển khai cả rules lẫn index cho dự án đích, rồi kiểm tra index đã sẵn sàng trước khi mở luồng Cộng đồng:
 

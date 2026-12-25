@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
+import BlockButton from "@/components/community/BlockButton";
+import ReportedComment from "@/components/community/ReportedComment";
 import { Footer } from "@/components/hush/Footer";
 import { Navbar } from "@/components/hush/Navbar";
 import Button from "@/components/ui/Button";
 import {
-  isCommunityModerator, listCommunityPostsByStatus, listOpenCommunityReports, moderateCommunityPost,
-  resolveCommunityReport, type CommunityPost, type CommunityPostPageCursor, type CommunityReport,
+  isCommunityModerator, listBlockedUsers, listCommunityPostsByStatus, listOpenCommunityReports, moderateCommunityPost,
+  recomputeRatingTotals, resolveCommunityReport, unblockUser,
+  type BlockedUser, type CommunityPost, type CommunityPostPageCursor, type CommunityReport,
 } from "@/lib/community";
 import { formatKeyLabel } from "@/lib/key-spelling";
 
@@ -16,15 +19,20 @@ const queues = [
   { value: "pending", label: "Chờ duyệt" },
   { value: "published", label: "Đã xuất bản" },
   { value: "reports", label: "Báo cáo mở" },
+  { value: "blocked", label: "Người bị chặn" },
 ] as const;
 type Queue = typeof queues[number]["value"];
-type Action = Parameters<typeof moderateCommunityPost>[1] | "resolved";
-type Page = { entries: (CommunityPost | CommunityReport)[]; nextCursor?: CommunityPostPageCursor };
+type Action = Parameters<typeof moderateCommunityPost>[1] | "resolved" | "unblock";
+type Page = { entries: (CommunityPost | CommunityReport | BlockedUser)[]; nextCursor?: CommunityPostPageCursor };
 
 async function getPage(queue: Queue, cursor?: CommunityPostPageCursor): Promise<Page> {
   if (queue === "reports") {
     const { reports, nextCursor } = await listOpenCommunityReports(cursor);
     return { entries: reports, nextCursor };
+  }
+  if (queue === "blocked") {
+    const { users, nextCursor } = await listBlockedUsers(cursor);
+    return { entries: users, nextCursor };
   }
   const { posts, nextCursor } = await listCommunityPostsByStatus(queue, cursor);
   return { entries: posts, nextCursor };
@@ -73,10 +81,34 @@ function ModeratorGate({ uid }: { uid: string }) {
       }}>Thử lại</Button>
     </div>
   );
-  return <ModerationConsole />;
+  return <ModerationConsole uid={uid} />;
 }
 
-function ModerationConsole() {
+function RatingBackfill() {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function run() {
+    setBusy(true);
+    setMessage("");
+    try {
+      setMessage(`Đã cập nhật điểm cho ${await recomputeRatingTotals()} bài.`);
+    } catch {
+      setMessage("Không thể tính lại điểm. Vui lòng chạy lại.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button type="button" variant="outline" isLoading={busy} onClick={() => void run()}>Tính lại điểm đánh giá</Button>
+      {message && <p role="status" className="text-sm">{message}</p>}
+    </div>
+  );
+}
+
+function ModerationConsole({ uid }: { uid: string }) {
   const [queue, setQueue] = useState<Queue>("pending");
   return (
     <div className="space-y-5">
@@ -88,12 +120,13 @@ function ModerationConsole() {
           </Button>
         ))}
       </nav>
-      <ModerationQueue key={queue} queue={queue} />
+      <ModerationQueue key={queue} queue={queue} uid={uid} />
+      <RatingBackfill />
     </div>
   );
 }
 
-function ModerationQueue({ queue }: { queue: Queue }) {
+function ModerationQueue({ queue, uid }: { queue: Queue; uid: string }) {
   const [page, setPage] = useState<Page>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -132,6 +165,7 @@ function ModerationQueue({ queue }: { queue: Queue }) {
     startTransition(async () => {
       try {
         if (status === "resolved") await resolveCommunityReport(id);
+        else if (status === "unblock") await unblockUser(id);
         else await moderateCommunityPost(id, status);
         setPage((current) => current && {
           ...current, entries: current.entries.filter((entry) => entry.id !== id),
@@ -156,11 +190,26 @@ function ModerationQueue({ queue }: { queue: Queue }) {
       )}
       {!page && !error && <p role="status">Đang tải hàng đợi…</p>}
       {page && page.entries.length === 0 && <p>Hàng đợi hiện trống.</p>}
-      {page?.entries.map((entry) => "reason" in entry ? (
+      {page?.entries.map((entry) => "blockedBy" in entry ? (
+        <article key={entry.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
+          <div className="min-w-0">
+            <p className="font-semibold wrap-anywhere">{entry.name ?? "Không rõ tên"}</p>
+            <p className="text-xs text-muted-foreground wrap-anywhere">{entry.id}</p>
+          </div>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => act(entry.id, "unblock")}>Bỏ chặn</Button>
+        </article>
+      ) : "reason" in entry ? (
         <article key={entry.id} className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border bg-card p-4">
           <div className="min-w-0">
             <Link href={`/community/${entry.postId}`} className="font-semibold text-primary hover:underline">Mở bài bị báo cáo</Link>
             <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm">{entry.reason}</p>
+            {entry.commentBody && (
+              <div className="mt-3 text-sm">
+                <p className="text-xs font-semibold text-muted-foreground">Nội dung lúc bị báo cáo</p>
+                <p className="whitespace-pre-wrap wrap-anywhere">{entry.commentBody}</p>
+              </div>
+            )}
+            {entry.commentId && <ReportedComment moderatorUid={uid} postId={entry.postId} commentId={entry.commentId} replyId={entry.replyId} />}
           </div>
           <Button type="button" variant="outline" disabled={busy} onClick={() => act(entry.id, "resolved")}>Đã xử lý</Button>
         </article>
@@ -182,6 +231,7 @@ function ModerationQueue({ queue }: { queue: Queue }) {
               )}
             </div>
           </div>
+          <BlockButton moderatorUid={uid} uid={entry.ownerUid} />
           <details>
             <summary className="cursor-pointer rounded text-sm font-semibold text-primary">Xem toàn bộ cảm âm</summary>
             <p className="mt-2 text-sm text-muted-foreground">

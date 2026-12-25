@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "test:firestore": "node --test ./tests/firestore-features.integration.mjs",
-    "test": "node --import ./tests/register-typescript.mjs --test ./tests/key-detection.test.ts ./tests/transpose.test.ts ./tests/converter-store.test.ts ./tests/sheet-musicxml.test.ts ./tests/sheet-transpose.test.ts ./tests/sheet-output.test.ts ./tests/sheet-edits.test.ts ./tests/sheet-recognize-route.test.ts ./tests/sheet-playback.test.ts ./tests/account.test.ts ./tests/converter-history.test.ts ./tests/print-view.test.ts ./tests/setlist.test.ts ./tests/saved-share.test.ts",
+    "test": "node --import ./tests/register-typescript.mjs --test ./tests/key-detection.test.ts ./tests/transpose.test.ts ./tests/converter-store.test.ts ./tests/sheet-musicxml.test.ts ./tests/sheet-transpose.test.ts ./tests/sheet-output.test.ts ./tests/sheet-edits.test.ts ./tests/sheet-recognize-route.test.ts ./tests/sheet-playback.test.ts ./tests/account.test.ts ./tests/converter-history.test.ts ./tests/print-view.test.ts ./tests/setlist.test.ts ./tests/community.test.ts ./tests/saved-share.test.ts",
     "lint": "eslint"
   },
   "dependencies": {

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Footer } from "@/components/hush/Footer";
 import { Navbar } from "@/components/hush/Navbar";
 import CommunityFeed from "@/components/community/CommunityFeed";
@@ -16,7 +17,9 @@ export default function CommunityPage() {
         <div className="mb-8">
           <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Bài hát từ cộng đồng</h1>
         </div>
-        <CommunityFeed />
+        <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Đang tải bài hát cộng đồng…</p>}>
+          <CommunityFeed />
+        </Suspense>
       </main>
       <Footer />
     </div>

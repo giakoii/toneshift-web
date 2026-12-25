@@ -2,16 +2,21 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { updateProfile, type User } from "firebase/auth";
 import { doc, getDoc, getFirestore, serverTimestamp, setDoc } from "firebase/firestore";
 import { Navbar } from "@/components/hush/Navbar";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { PasswordForm } from "@/components/account/PasswordForm";
 import { getFirebaseApp, isFirebaseConfigured } from "@/lib/firebase-client";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 
 const MAX_DISPLAY_NAME_LENGTH = 100;
 
-function ProfileForm({ uid, defaultName }: { uid: string; defaultName: string }) {
+function ProfileForm({ user, onSaved }: { user: User; onSaved: () => void }) {
+  const { uid } = user;
+  // Captured once so saving the name does not reload the profile.
+  const [defaultName] = useState(user.displayName ?? "");
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -63,6 +68,9 @@ function ProfileForm({ uid, defaultName }: { uid: string; defaultName: string })
         displayName: trimmedName,
         updatedAt: serverTimestamp(),
       });
+      // The navbar reads the Auth name; updateProfile does not fire onAuthStateChanged.
+      await updateProfile(user, { displayName: trimmedName });
+      onSaved();
       setDisplayName(trimmedName);
       setMessage("Đã lưu tên hiển thị.");
     } catch {
@@ -87,15 +95,16 @@ function ProfileForm({ uid, defaultName }: { uid: string; defaultName: string })
         maxLength={MAX_DISPLAY_NAME_LENGTH}
         disabled={isSaving}
       />
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {message && <p role="status" className="text-sm text-green-700">{message}</p>}
+      {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+      {message && <p role="status" className="text-sm text-green-700 dark:text-green-300">{message}</p>}
       <Button type="submit" isLoading={isSaving}>Lưu thay đổi</Button>
     </form>
   );
 }
 
 export default function AccountPage() {
-  const { user, firebaseUser, status } = useAuth();
+  const { user, firebaseUser, status, refresh } = useAuth();
+  const hasPassword = firebaseUser?.providerData.some(({ providerId }) => providerId === "password");
 
   return (
     <div className="min-h-screen bg-background">
@@ -113,7 +122,7 @@ export default function AccountPage() {
               Firebase chưa được cấu hình cho môi trường này.
             </p>
           ) : firebaseUser ? (
-            <ProfileForm key={firebaseUser.uid} uid={firebaseUser.uid} defaultName={firebaseUser.displayName ?? ""} />
+            <ProfileForm key={firebaseUser.uid} user={firebaseUser} onSaved={refresh} />
           ) : user ? (
             <p className="text-sm text-muted-foreground">Để dùng hồ sơ Firebase, hãy đăng xuất rồi đăng nhập bằng tài khoản Firebase.</p>
           ) : (
@@ -122,6 +131,12 @@ export default function AccountPage() {
             </Link>
           )}
         </section>
+
+        {firebaseUser && hasPassword && (
+          <section className="mt-6 rounded-xl border border-border bg-card p-6 shadow-sm sm:p-8">
+            <PasswordForm key={firebaseUser.uid} user={firebaseUser} />
+          </section>
+        )}
       </main>
     </div>
   );

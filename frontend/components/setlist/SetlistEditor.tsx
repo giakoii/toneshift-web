@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDown, ArrowUp, ListMusic, LoaderCircle, Play, Plus, Save, Search, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type UniqueIdentifier } from "@dnd-kit/core";
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { ArrowDown, ArrowUp, GripVertical, ListMusic, LoaderCircle, Play, Plus, Save, Search, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { getLibrarySong, listLibrarySongs, type LibraryCursor, type LibrarySongSummary } from "@/lib/song-library";
 import { getSetlist, saveSetlist, type Setlist, type SetlistConflict } from "@/lib/setlists";
@@ -12,6 +14,23 @@ const NEW_SETLIST = "new";
 
 function isConflict(error: unknown): error is SetlistConflict {
   return error instanceof Error && error.name === "SetlistConflict";
+}
+
+function SortableSong({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined, transition }}
+      className={`relative rounded-lg border bg-background/50 p-3 motion-reduce:!transition-none ${isDragging ? "z-10 border-primary bg-card shadow-lg" : "border-border"}`}
+    >
+      <div className="flex items-start gap-2 sm:gap-3">
+        {/* touch-none only on the handle, so the rest of the row still scrolls the page. */}
+        <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-roledescription="mục sắp xếp được" aria-label={`Kéo để đổi vị trí ${title}`} className="inline-flex size-9 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:text-foreground active:cursor-grabbing"><GripVertical aria-hidden="true" className="size-4" /></button>
+        {children}
+      </div>
+    </li>
+  );
 }
 
 export default function SetlistEditor({ uid, id }: { uid: string; id: string }) {
@@ -41,11 +60,6 @@ export default function SetlistEditor({ uid, id }: { uid: string; id: string }) 
           isNew ? Promise.resolve<Setlist | null>(null) : getSetlist(uid, id),
         ]);
         if (!active) return;
-        setLibrarySongs(library.songs);
-        setLibraryCursor(library.nextCursor);
-        setSetlist(existing);
-        setName(existing?.name ?? "");
-        setSongIds(existing?.songIds ?? []);
         const initialDetails: Record<string, LibrarySongSummary | null> = Object.fromEntries(
           library.songs.map((song) => [song.id, song]),
         );
@@ -59,6 +73,11 @@ export default function SetlistEditor({ uid, id }: { uid: string; id: string }) 
           });
         }
         if (!active) return;
+        setLibrarySongs(library.songs);
+        setLibraryCursor(library.nextCursor);
+        setSetlist(existing);
+        setName(existing?.name ?? "");
+        setSongIds(existing?.songIds ?? []);
         setSongDetails(initialDetails);
       } catch {
         if (active) setError("Không thể mở setlist. Vui lòng thử lại.");
@@ -121,6 +140,19 @@ export default function SetlistEditor({ uid, id }: { uid: string; id: string }) 
     });
   }
 
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const songTitle = (songId: UniqueIdentifier) => songDetails[String(songId)]?.title ?? "bài hát";
+  const position = (songId: UniqueIdentifier) => songIds.indexOf(String(songId)) + 1;
+
+  function handleDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return;
+    setSongIds((current) => arrayMove(current, current.indexOf(String(active.id)), current.indexOf(String(over.id))));
+  }
+
   async function save() {
     setSaving(true);
     setError(null);
@@ -167,7 +199,7 @@ export default function SetlistEditor({ uid, id }: { uid: string; id: string }) 
       </div>
       <section className="rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
         <label htmlFor="setlist-name" className="text-sm font-semibold">Tên setlist</label>
-        <input id="setlist-name" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} placeholder="Ví dụ: Show Acoustic tối thứ bảy" className="mt-2 h-12 w-full rounded-xl border border-border bg-background/70 px-4 text-foreground placeholder:text-muted-foreground/50 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary" />
+        <input id="setlist-name" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} placeholder="Ví dụ: Show Acoustic tối thứ bảy" className="mt-2 h-12 w-full rounded-xl border border-border bg-background/70 px-4 text-foreground placeholder:text-muted-foreground/50 dark:placeholder:text-muted-foreground/70 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary" />
         <p className="mt-1 text-xs text-muted-foreground">{name.length}/120 ký tự</p>
       </section>
       {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm text-danger">{error}</p>}
@@ -177,19 +209,34 @@ export default function SetlistEditor({ uid, id }: { uid: string; id: string }) 
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 id="selected-songs-heading" className="font-display text-xl font-bold">Bài trong setlist</h2>
-              <p className="mt-1 text-xs text-muted-foreground">{songIds.length}/30 bài · dùng nút lên/xuống để sắp xếp</p>
+              <p className="mt-1 text-xs text-muted-foreground">{songIds.length}/30 bài · kéo thả hoặc dùng nút lên/xuống để sắp xếp</p>
             </div>
             <ListMusic aria-hidden="true" className="size-5 text-primary" />
           </div>
           {songIds.length === 0 ? (
             <p className="mt-6 rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Setlist đang trống. Chọn bài từ thư viện ở bên cạnh.</p>
           ) : (
+            <DndContext
+              id="setlist-songs"
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
+              accessibility={{
+                screenReaderInstructions: { draggable: "Nhấn phím cách hoặc Enter để nhấc bài hát, dùng phím mũi tên để di chuyển, nhấn lại để thả, Escape để huỷ." },
+                announcements: {
+                  onDragStart: ({ active }) => `Đã nhấc ${songTitle(active.id)}, vị trí ${position(active.id)}.`,
+                  onDragOver: ({ active, over }) => over ? `${songTitle(active.id)} đang ở vị trí ${position(over.id)}.` : undefined,
+                  onDragEnd: ({ active, over }) => over ? `Đã thả ${songTitle(active.id)} vào vị trí ${position(over.id)}.` : `Đã thả ${songTitle(active.id)}.`,
+                  onDragCancel: ({ active }) => `Đã huỷ di chuyển ${songTitle(active.id)}.`,
+                },
+              }}
+            >
+            <SortableContext items={songIds} strategy={verticalListSortingStrategy}>
             <ol className="mt-4 space-y-2">
               {songIds.map((songId, index) => {
                 const song = songDetails[songId];
                 return (
-                  <li key={songId} className="rounded-lg border border-border bg-background/50 p-3">
-                    <div className="flex items-start gap-3">
+                  <SortableSong key={songId} id={songId} title={song?.title ?? "bài hát"}>
                       <span aria-hidden="true" className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">{index + 1}</span>
                       <div className="min-w-0 flex-1">
                         {song ? <p className="truncate font-semibold">{song.title}</p> : <p className="font-semibold text-danger">Bài hát không còn khả dụng</p>}
@@ -200,11 +247,12 @@ export default function SetlistEditor({ uid, id }: { uid: string; id: string }) 
                         <button type="button" onClick={() => moveSong(index, 1)} disabled={index === songIds.length - 1} aria-label={`Đưa ${song?.title ?? "bài hát"} xuống sau`} className="inline-flex size-9 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground disabled:opacity-40"><ArrowDown aria-hidden="true" className="size-4" /></button>
                         <button type="button" onClick={() => removeSong(index)} aria-label={`Bỏ ${song?.title ?? "bài hát"} khỏi setlist`} className="inline-flex size-9 items-center justify-center rounded-md border border-border text-muted-foreground hover:border-danger hover:text-danger"><Trash2 aria-hidden="true" className="size-4" /></button>
                       </div>
-                    </div>
-                  </li>
+                  </SortableSong>
                 );
               })}
             </ol>
+            </SortableContext>
+            </DndContext>
           )}
         </section>
         <section className="rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6" aria-labelledby="library-songs-heading">

@@ -7,11 +7,13 @@
     "build": "next build",
     "start": "next start",
     "test:firestore": "node --test ./tests/firestore-features.integration.mjs",
-    "test": "node --import ./tests/register-typescript.mjs --test ./tests/key-detection.test.ts ./tests/transpose.test.ts ./tests/converter-store.test.ts ./tests/sheet-musicxml.test.ts ./tests/sheet-transpose.test.ts ./tests/sheet-output.test.ts ./tests/sheet-edits.test.ts ./tests/sheet-recognize-route.test.ts ./tests/sheet-playback.test.ts",
+    "test": "node --import ./tests/register-typescript.mjs --test ./tests/key-detection.test.ts ./tests/transpose.test.ts ./tests/converter-store.test.ts ./tests/sheet-musicxml.test.ts ./tests/sheet-transpose.test.ts ./tests/sheet-output.test.ts ./tests/sheet-edits.test.ts ./tests/sheet-recognize-route.test.ts ./tests/sheet-playback.test.ts ./tests/setlist.test.ts",
     "lint": "eslint"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
     "@fontsource-variable/playfair-display": "5.3.1",
     "@fontsource/be-vietnam-pro": "5.3.1",
     "@fontsource/mona-sans": "^5.2.8",

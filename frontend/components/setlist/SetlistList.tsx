@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { CalendarDays, ListMusic, LoaderCircle, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deleteSetlist, listSetlists, type SetlistCursor, type SetlistSummary } from "@/lib/setlists";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
@@ -17,6 +17,8 @@ export default function SetlistList({ uid }: { uid: string }) {
   const [confirming, setConfirming] = useState<SetlistSummary | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // ConfirmDialog calls onClose right after onConfirm, before `deletingId` has re-rendered.
+  const deleting = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -55,16 +57,18 @@ export default function SetlistList({ uid }: { uid: string }) {
   }
 
   async function removeSetlist() {
-    if (!confirming || deletingId) return;
+    if (!confirming || deleting.current) return;
+    deleting.current = true;
     setDeletingId(confirming.id);
     setError(null);
     try {
       await deleteSetlist(uid, confirming.id);
       setSetlists((current) => current.filter((setlist) => setlist.id !== confirming.id));
-      setConfirming(null);
     } catch {
       setError(`Không thể xóa «${confirming.name}». Bạn có thể thử lại.`);
     } finally {
+      deleting.current = false;
+      setConfirming(null);
       setDeletingId(null);
     }
   }
@@ -144,7 +148,7 @@ export default function SetlistList({ uid }: { uid: string }) {
         description={confirming ? `Setlist «${confirming.name}» sẽ bị xóa khỏi thư viện của bạn.` : ""}
         confirmLabel={deletingId ? "Đang xóa…" : "Xóa setlist"}
         onConfirm={() => void removeSetlist()}
-        onClose={() => { if (!deletingId) setConfirming(null); }}
+        onClose={() => { if (!deleting.current) setConfirming(null); }}
       />
     </div>
   );

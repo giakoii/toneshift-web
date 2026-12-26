@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+# Only the throwaway values of the test and dev profiles. Listed by value, so any
+# other secret in the same files is still reported.
+[[allowlists]]
+description = "Dummy keys and passwords used by the dev and test profiles"
+regexes = [
+  '''^test-internal-secret-min-32-chars-long$''',
+  '''^dev-internal-secret-min-32-chars-long$''',
+  '''^dGVzdC1vbmx5LXNlY3JldC1rZXktZm9yLXRvbmVzaGlmdC0xMjM0$''',
+  '''^NotMyPassw0rd$''',
+]

@@ -4,6 +4,14 @@ const SMALL_IMAGE_WIDTH = 1024;
 const MAX_WIDTH = 1536;
 const MAX_HEIGHT = 3072;
 
+export const MAX_INPUT_PIXELS = 25_000_000;
+
+// Header-only read: rejects decompression bombs before any pixel is decoded.
+export async function exceedsPixelLimit(data) {
+    const { width, height } = await sharp(data, { limitInputPixels: false }).metadata();
+    return width * height > MAX_INPUT_PIXELS;
+}
+
 export async function prepareImage(data) {
     const { format, autoOrient: { width, height } } = await sharp(data).metadata();
     if (width >= SMALL_IMAGE_WIDTH) return data;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import sharp from 'sharp';
-import { prepareImage, prepareMeterImage } from './prepare-image.mjs';
+import { exceedsPixelLimit, prepareImage, prepareMeterImage } from './prepare-image.mjs';
 
 const image = (width, height) => sharp({ create: { width, height, channels: 4, background: '#0000' } });
 
@@ -34,6 +34,11 @@ test('keeps existing full-size images byte-for-byte', async () => {
     const input = await image(3024, 4032).jpeg().toBuffer();
 
     assert.equal(await prepareImage(input), input);
+});
+
+test('flags only images above the 25 megapixel limit', async () => {
+    assert.equal(await exceedsPixelLimit(await image(5000, 5000).png().toBuffer()), false);
+    assert.equal(await exceedsPixelLimit(await image(5001, 5000).png().toBuffer()), true);
 });
 
 test('creates a normalized sharpened PNG for meter suggestions', async () => {

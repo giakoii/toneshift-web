@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { prepareImage, prepareMeterImage } from './prepare-image.mjs';
+import { exceedsPixelLimit, prepareImage, prepareMeterImage } from './prepare-image.mjs';
 import { recognizeTitle } from './recognize-title.mjs';
 import { inspectScoreStructure } from './inspect-score.mjs';
 
@@ -14,8 +14,8 @@ const MAX_PDFINFO_OUTPUT = 128 * 1024;
 const JOB_TIMEOUT = Number(process.env.OMR_WORKER_TIMEOUT_MS ?? 90_000);
 const token = process.env.OMR_WORKER_TOKEN;
 
-if (!token?.trim() || !Number.isInteger(JOB_TIMEOUT) || JOB_TIMEOUT < 1 || JOB_TIMEOUT > 300_000) {
-    console.error('Configure OMR_WORKER_TOKEN and a job timeout between 1 and 300000 ms.');
+if (!token || token.trim().length < 32 || !Number.isInteger(JOB_TIMEOUT) || JOB_TIMEOUT < 1 || JOB_TIMEOUT > 300_000) {
+    console.error('Configure OMR_WORKER_TOKEN (at least 32 characters) and a job timeout between 1 and 300000 ms.');
     process.exit(1);
 }
 
@@ -77,6 +77,7 @@ async function rasterizePdfPage(input, outputPrefix, signal, directory) {
         killSignal: 'SIGKILL',
         signal,
         stdio: 'ignore',
+        env: { LANG: 'C.UTF-8', PATH: '/usr/bin:/bin' },
     });
     const result = await new Promise(resolve => {
         let error;
@@ -204,6 +205,9 @@ async function recognize(data, extension, disconnect) {
     try {
         const input = join(directory, `score.${extension}`);
         const isImage = extension !== 'pdf';
+        if (isImage && await exceedsPixelLimit(data).catch(() => false)) {
+            throw new RequestError(422, 'Ảnh vượt quá giới hạn 25 megapixel. Hãy giảm độ phân giải rồi thử lại.');
+        }
         const prepared = isImage ? await prepareImage(data).catch(() => {
             throw new RequestError(422, noScore);
         }) : data;
@@ -234,6 +238,7 @@ async function recognize(data, extension, disconnect) {
                         await rasterizePdfPage(input, rasterPrefix, signal, retryDirectory);
                         const rasterPath = rasterPrefix + '.png';
                         const raster = await readFile(rasterPath, { signal });
+                        if (await exceedsPixelLimit(raster)) throw new Error('PDF page raster is too large.');
                         const retryInput = join(retryDirectory, 'score.png');
                         await writeFile(retryInput, await prepareImage(raster), { signal });
                         await runAudiveris(retryInput, retryDirectory, true, signal);

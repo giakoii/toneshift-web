@@ -97,6 +97,16 @@ export async function saveLibrarySong(
 }
 
 export async function deleteLibrarySong(uid: string, id: string): Promise<void> {
+  try {
+    await removeSong(uid, id, true);
+  } catch (error) {
+    // Rules deployed before hidden posts were protected only delete a song together with its post.
+    if ((error as { code?: string }).code !== "permission-denied") throw error;
+    await removeSong(uid, id, false);
+  }
+}
+
+async function removeSong(uid: string, id: string, keepHiddenPost: boolean): Promise<void> {
   const song = doc(songsCollection(uid), id);
   const db = song.firestore;
   const pointer = doc(db, "profiles", uid, "sharing", id);
@@ -107,7 +117,8 @@ export async function deleteLibrarySong(uid: string, id: string): Promise<void> 
       transaction.delete(doc(db, "sharedLinks", share.data().code));
       transaction.delete(pointer);
     }
-    if (post.exists()) transaction.delete(community);
+    // A hidden post stays, so the owner cannot submit it again.
+    if (post.exists() && !(keepHiddenPost && post.data().status === "hidden")) transaction.delete(community);
     transaction.delete(song);
   });
 }

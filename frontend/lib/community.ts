@@ -34,6 +34,8 @@ export const MAX_COMMENT_LENGTH = 2000;
 export const MAX_REPORT_REASON_LENGTH = 500;
 /** Likes are counted only up to this; the rules reject a larger or missing limit. */
 export const MAX_LIKE_COUNT = 1000;
+/** Same bound for the per-star rating counts. */
+export const MAX_RATING_COUNT = 1000;
 /** Title/key search only looks at this many of the most recently updated published posts. */
 export const COMMUNITY_SEARCH_LIMIT = 500;
 const SEARCH_BATCH_SIZE = 100;
@@ -443,10 +445,14 @@ export function summarizeRatings(distribution: number[]): CommunityRatingSummary
   return { average: total ? points / total : 0, count: total, distribution };
 }
 
-/** One server-side count per star, so ratings are never downloaded. */
-export async function getCommunityRatingSummary(postId: string): Promise<CommunityRatingSummary> {
+/**
+ * One server-side count per star, so ratings are never downloaded. The rules require a
+ * limit from everyone but moderators, who pass bounded = false for an exact recount.
+ */
+export async function getCommunityRatingSummary(postId: string, bounded = true): Promise<CommunityRatingSummary> {
+  const bound = bounded ? [limit(MAX_RATING_COUNT + 1)] : [];
   const counts = await Promise.all([1, 2, 3, 4, 5].map((score) =>
-    getCount(query(ratingsCollection(postId), where("score", "==", score)))));
+    getCount(query(ratingsCollection(postId), where("score", "==", score), ...bound))));
   return summarizeRatings(counts.map((snapshot) => snapshot.data().count));
 }
 
@@ -503,7 +509,7 @@ async function recomputePostTotals(ref: DocumentReference): Promise<boolean> {
     const changed = await runTransaction(firestore(), async (transaction) => {
       const current = (await transaction.get(ref)).data();
       if (!current) return false;
-      const { count: ratingCount, distribution } = await getCommunityRatingSummary(ref.id);
+      const { count: ratingCount, distribution } = await getCommunityRatingSummary(ref.id, false);
       const ratingSum = distribution.reduce((sum, value, index) => sum + value * (index + 1), 0);
       if (current.ratingCount === ratingCount && current.ratingSum === ratingSum) return false;
       transaction.update(ref, { ratingSum, ratingCount, ratingAverage: ratingCount ? ratingSum / ratingCount : 0 });

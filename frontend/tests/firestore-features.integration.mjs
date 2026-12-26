@@ -152,7 +152,7 @@ test("community moderation protects drafts, enables engagement after approval, a
   await assertFails(setDoc(rating(other, otherUid), { score: 6, updatedAt: now() }));
   await setDoc(rating(other, otherUid), { score: 4, updatedAt: now() });
   await assertFails(deleteDoc(rating(owner, otherUid)));
-  const stats = await getAggregateFromServer(collection(guest, "communityPosts", id, "ratings"), {
+  const stats = await getAggregateFromServer(query(collection(guest, "communityPosts", id, "ratings"), limit(1001)), {
     total: count(), average: average("score"),
   });
   deepStrictEqual(stats.data(), { total: 1, average: 4 });
@@ -166,12 +166,12 @@ test("community moderation protects drafts, enables engagement after approval, a
   await updateDoc(report(moderator), { status: "resolved", updatedAt: now() });
   await updateDoc(post(moderator), { status: "hidden", updatedAt: now() });
   await assertFails(getDoc(post(guest)));
-  await assertFails(deleteDoc(ref));
-
+  // A hidden post can no longer be deleted, but its song still can.
   const remove = writeBatch(owner);
   remove.delete(post(owner));
   remove.delete(ref);
-  await remove.commit();
+  await assertFails(remove.commit());
+  await deleteDoc(ref);
   await assertFails(getDoc(post(guest)));
 });
 
@@ -472,4 +472,62 @@ test("legacy posts stay rateable until a moderator backfills the totals", async 
   // A rating left behind by a deleted post can still be removed.
   await deleteDoc(post(owner));
   await deleteDoc(rating);
+});
+
+test("blocked users cannot create share links", async () => {
+  const { ref, ...snapshot } = await createSong();
+  const code = randomBytes(16).toString("hex");
+  const share = () => {
+    const batch = writeBatch(owner);
+    batch.set(doc(owner, "sharedLinks", code), { ...snapshot, createdAt: serverTimestamp() });
+    batch.set(doc(owner, "profiles", ownerUid, "sharing", ref.id), { code, createdAt: serverTimestamp() });
+    return batch.commit();
+  };
+  const entry = doc(moderator, "blockedUsers", ownerUid);
+  await setDoc(entry, { blockedBy: moderatorUid, createdAt: serverTimestamp() });
+  await assertFails(share());
+  await deleteDoc(entry);
+  await share();
+});
+
+test("owners cannot bring back a post a moderator hid", async () => {
+  const id = await publishPost(emptyTotals);
+  const change = (db, status) => updateDoc(doc(db, "communityPosts", id), { status, updatedAt: serverTimestamp() });
+  await change(moderator, "hidden");
+  await assertFails(change(owner, "withdrawn"));
+  await assertFails(change(owner, "pending"));
+});
+
+test("owners cannot delete a hidden post and submit the song again", async () => {
+  const { ref, ...snapshot } = await createSong();
+  const id = `${ownerUid}_${ref.id}`;
+  const post = (db) => doc(db, "communityPosts", id);
+  const submit = () => setDoc(post(owner), {
+    ...snapshot, status: "pending", createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  await submit();
+  await updateDoc(post(moderator), { status: "published", updatedAt: serverTimestamp() });
+  // A visible post still has to go together with its song.
+  await assertFails(deleteDoc(ref));
+  await updateDoc(post(moderator), { status: "hidden", updatedAt: serverTimestamp() });
+
+  await assertFails(deleteDoc(post(owner)));
+  await assertFails(submit());
+  await deleteDoc(ref);
+  // Recreating the song under the same ID does not free the post either.
+  const { sourceRevision } = snapshot;
+  await setDoc(ref, { ...chart, revision: sourceRevision, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  await assertFails(submit());
+  equal((await getDoc(post(moderator))).data().status, "hidden");
+});
+
+test("public rating queries are bounded, moderator recounts are not", async () => {
+  const id = await publishPost(emptyTotals);
+  const ratings = (db) => collection(db, "communityPosts", id, "ratings");
+  const total = (source) => getAggregateFromServer(source, { total: count() });
+  await assertFails(getDocs(ratings(guest)));
+  await assertFails(total(ratings(guest)));
+  await assertFails(total(query(ratings(guest), where("score", "==", 5), limit(1002))));
+  await total(query(ratings(guest), where("score", "==", 5), limit(1001)));
+  await total(query(ratings(moderator), where("score", "==", 5)));
 });

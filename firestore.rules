@@ -220,7 +220,8 @@ service cloud.firestore {
           /databases/$(database)/documents/communityPosts/$(postId)/ratings/$(request.auth.uid));
     }
 
-    function boundedLikes() {
+    // Likes and ratings are only ever counted, so no query needs more than this.
+    function boundedList() {
       return request.query.limit != null && request.query.limit > 0 &&
         request.query.limit <= 1001;
     }
@@ -319,7 +320,9 @@ service cloud.firestore {
           request.resource.data.updatedAt == request.time;
         allow delete: if owner(profileId) &&
           !existsAfter(/databases/$(database)/documents/profiles/$(profileId)/sharing/$(id)) &&
-          !existsAfter(/databases/$(database)/documents/communityPosts/$(profileId + '_' + id));
+          // A post a moderator hid cannot be deleted, so it stays behind.
+          (!existsAfter(/databases/$(database)/documents/communityPosts/$(profileId + '_' + id)) ||
+            getAfter(/databases/$(database)/documents/communityPosts/$(profileId + '_' + id)).data.status == 'hidden');
       }
       match /setlists/{id} {
         allow list: if owner(profileId) && request.query.limit != null &&
@@ -351,7 +354,7 @@ service cloud.firestore {
     match /sharedLinks/{code} {
       allow get: if !exists(/databases/$(database)/documents/sharedLinks/$(code)) ||
         exists(/databases/$(database)/documents/profiles/$(resource.data.ownerUid)/songs/$(resource.data.songId));
-      allow create: if authenticated() && shareCode(code) &&
+      allow create: if authenticated() && !blocked() && shareCode(code) &&
         validSharedLink() &&
         request.resource.data.ownerUid == request.auth.uid &&
         exists(/databases/$(database)/documents/profiles/$(request.resource.data.ownerUid)/songs/$(request.resource.data.songId)) &&
@@ -380,6 +383,8 @@ service cloud.firestore {
         snapshotMatches(request.auth.uid, request.resource.data.songId);
       allow update: if (
           postOwner(postId) && validPost() &&
+          // Withdrawing a hidden post would let it be submitted again.
+          resource.data.status != 'hidden' &&
           request.resource.data.status == 'withdrawn' &&
           request.resource.data.updatedAt == request.time &&
           request.resource.data.createdAt == resource.data.createdAt &&
@@ -411,7 +416,8 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(ratingFields()) &&
           validAggregate(request.resource.data)
         );
-      allow delete: if postOwner(postId);
+      // Deleting a hidden post would let it be submitted again as pending.
+      allow delete: if postOwner(postId) && resource.data.status != 'hidden';
     }
 
     match /communityPosts/{postId}/comments/{commentId} {
@@ -436,7 +442,7 @@ service cloud.firestore {
 
       match /likes/{uid} {
         allow get: if published(postId);
-        allow list: if published(postId) && boundedLikes();
+        allow list: if published(postId) && boundedList();
         allow create: if owner(uid) && !blocked() && published(postId) &&
           exists(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)) &&
           active(get(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)).data) &&
@@ -459,7 +465,7 @@ service cloud.firestore {
 
         match /likes/{uid} {
           allow get: if published(postId);
-          allow list: if published(postId) && boundedLikes();
+          allow list: if published(postId) && boundedList();
           allow create: if owner(uid) && !blocked() && published(postId) &&
             exists(/databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId)/replies/$(replyId)) &&
             only(['createdAt']) && request.resource.data.createdAt == request.time;
@@ -470,7 +476,8 @@ service cloud.firestore {
 
     match /communityPosts/{postId}/ratings/{uid} {
       allow get: if published(postId) || owner(uid) || moderator();
-      allow list: if published(postId) || moderator();
+      // Moderators recount every rating, so only public queries are bounded.
+      allow list: if moderator() || (published(postId) && boundedList());
       allow create, update: if authenticated() && !blocked() && published(postId) &&
         uid == request.auth.uid && !postOwner(postId) && validRating() &&
         aggregateMatches(postId, uid);

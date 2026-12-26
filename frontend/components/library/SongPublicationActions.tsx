@@ -67,7 +67,11 @@ export default function SongPublicationActions({ uid, songId }: { uid: string; s
               {post.status === "published" && (
                 <Link className="font-semibold text-primary hover:underline" href={`/community/${post.id}`}>Mở bài công khai</Link>
               )}
-              <Button type="button" variant="outline" isLoading={pending} onClick={() => changePublication(false)}>Rút bài</Button>
+              {post.status === "hidden" ? (
+                <p className="text-sm text-muted-foreground">Quản trị viên đã ẩn bài này nên không thể rút hoặc gửi lại.</p>
+              ) : (
+                <Button type="button" variant="outline" isLoading={pending} onClick={() => changePublication(false)}>Rút bài</Button>
+              )}
             </div>
           )}
         </>

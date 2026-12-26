@@ -6,9 +6,11 @@ import { POST } from "@/app/api/sheet/recognize/route";
 import { MAX_SCAN_BYTES, readScanMeter, readScanTitle, SCAN_METER_HEADER, SCAN_METER_SCOPE_HEADER, SCAN_TITLE_HEADER } from "@/lib/sheet/files";
 
 const pdf = new TextEncoder().encode("%PDF-1.7 fixture");
+let client = 0;
 const request = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/sheet/recognize", {
   method: "POST",
-  headers: { "Content-Type": "application/pdf", Origin: "http://localhost", ...headers },
+  // A new address each time, so the per-client rate limit does not interfere.
+  headers: { "Content-Type": "application/pdf", Origin: "http://localhost", "X-Real-IP": String(++client), ...headers },
   body,
 });
 
@@ -47,6 +49,7 @@ test("forwards safe binary uploads with server credentials and returns bounded M
     process.env.OMR_WORKER_TOKEN = "fixture-token";
 
     assert.equal((await POST(request(pdf, { Origin: "https://elsewhere.invalid" }))).status, 403);
+    assert.equal((await POST(request(pdf, { Origin: "" }))).status, 403);
     assert.equal((await POST(request(pdf, { "Content-Type": "text/plain" }))).status, 415);
     assert.equal((await POST(request("not a PDF"))).status, 415);
     assert.equal((await POST(request(pdf, { "Content-Length": String(MAX_SCAN_BYTES + 1) }))).status, 413);
@@ -92,6 +95,12 @@ test("forwards safe binary uploads with server credentials and returns bounded M
     const oversized = await POST(request(pdf));
     assert.equal(oversized.status, 422);
     await oversized.text();
+    workerBytes = expectedResult;
+    const limited = () => POST(request(pdf, { "X-Real-IP": "203.0.113.9" }));
+    for (let i = 0; i < 6; i += 1) await (await limited()).text();
+    const blocked = await limited();
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get("Retry-After")) > 0);
   } finally {
     if (originalUrl === undefined) delete process.env.OMR_WORKER_URL;
     else process.env.OMR_WORKER_URL = originalUrl;

@@ -1,4 +1,5 @@
 import { matchesScanContent, MAX_SCAN_BYTES, readScanMeter, readScanMeterScope, readScanTitle, SCAN_METER_HEADER, SCAN_METER_SCOPE_HEADER, SCAN_TITLE_HEADER, type ScanContentType } from "@/lib/sheet/files";
+import { BodyTooLarge, clientIp, createRateLimiter, isSameOrigin, readLimitedBody } from "@/lib/request-guard";
 
 export const runtime = "nodejs";
 export const maxDuration = 110;
@@ -17,7 +18,11 @@ const WORKER_ERRORS: Record<number, string> = {
   504: "Nhận dạng quá thời gian. Hãy thử với một tệp có ít trang hơn.",
 };
 
-class BodyTooLarge extends Error {}
+// Recognition is expensive and anonymous. Both limits are per server instance (in memory):
+// they cap one process, nginx and the worker's own queue remain the outer limits.
+const takeRecognition = createRateLimiter(6, 60_000);
+const MAX_CONCURRENT = 4;
+let active = 0;
 
 function errorResponse(status: number, error: string): Response {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
@@ -25,50 +30,6 @@ function errorResponse(status: number, error: string): Response {
 
 function mediaType(header: string | null): string {
   return header?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-}
-
-function isSameOrigin(request: Request): boolean {
-  const site = request.headers.get("sec-fetch-site");
-  if (site && site !== "same-origin" && site !== "none") return false;
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  try {
-    const originUrl = new URL(origin);
-    return (
-      (originUrl.protocol === "http:" || originUrl.protocol === "https:") &&
-      originUrl.host === (request.headers.get("host") ?? new URL(request.url).host)
-    );
-  } catch {
-    return false;
-  }
-}
-
-async function readLimitedBody(body: ReadableStream<Uint8Array> | null): Promise<ArrayBuffer> {
-  if (!body) return new ArrayBuffer(0);
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_SCAN_BYTES) {
-        await reader.cancel().catch(() => {});
-        throw new BodyTooLarge();
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(size);
-  let position = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, position);
-    position += chunk.byteLength;
-  }
-  return bytes.buffer;
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -80,15 +41,32 @@ export async function POST(request: Request): Promise<Response> {
     return errorResponse(413, WORKER_ERRORS[413]);
   }
 
+  const retryAfter = takeRecognition(clientIp(request.headers));
+  if (retryAfter) {
+    const response = errorResponse(429, "Bạn đã gửi quá nhiều lượt nhận dạng. Hãy thử lại sau ít phút.");
+    response.headers.set("Retry-After", String(retryAfter));
+    return response;
+  }
+
   const workerUrl = process.env.OMR_WORKER_URL;
   const token = process.env.OMR_WORKER_TOKEN;
   if (!workerUrl || !token) {
     return errorResponse(503, "Nhận dạng ảnh/PDF chưa được bật. Bạn vẫn có thể nhập MusicXML.");
   }
 
+  if (active >= MAX_CONCURRENT) return errorResponse(503, WORKER_ERRORS[503]);
+  active += 1;
+  try {
+    return await recognize(request, type, workerUrl, token);
+  } finally {
+    active -= 1;
+  }
+}
+
+async function recognize(request: Request, type: ScanContentType, workerUrl: string, token: string): Promise<Response> {
   let input: ArrayBuffer;
   try {
-    input = await readLimitedBody(request.body);
+    input = await readLimitedBody(request.body, MAX_SCAN_BYTES);
   } catch (error) {
     return error instanceof BodyTooLarge
       ? errorResponse(413, WORKER_ERRORS[413])
@@ -120,7 +98,7 @@ export async function POST(request: Request): Promise<Response> {
       throw new BodyTooLarge();
     }
 
-    const result = await readLimitedBody(upstream.body);
+    const result = await readLimitedBody(upstream.body, MAX_SCAN_BYTES);
     if (!result.byteLength) return errorResponse(422, WORKER_ERRORS[422]);
     const title = readScanTitle(upstream.headers.get(SCAN_TITLE_HEADER));
     const meter = readScanMeter(upstream.headers.get(SCAN_METER_HEADER));

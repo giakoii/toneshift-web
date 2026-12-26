@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { apiFetch } from "@/lib/api-client";
+import { clientIp, createRateLimiter, readLimitedBody } from "@/lib/request-guard";
 
 // Regex nhận diện bot và web crawlers phổ biến
 const BOT_UA_REGEX =
   /(googlebot|bingbot|baiduspider|yandexbot|duckduckbot|slurp|facebookexternalhit|twitterbot|linkedinbot|embedly|quora link preview|pinterest|slackbot|vkshare|w3c_validator|curl|python-requests|wget|postman)/i;
+
+// A page view is just {"path": "..."}. The limit is per server instance (in memory).
+const MAX_BODY_BYTES = 2048;
+const takeView = createRateLimiter(60, 60_000);
 
 const NO_CONTENT = () => new NextResponse(null, { status: 204 });
 
@@ -38,7 +43,10 @@ export async function POST(request: NextRequest) {
       return NO_CONTENT();
     }
 
-    const body = await request.json().catch(() => null);
+    if (takeView(clientIp(request.headers))) return NO_CONTENT();
+    if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return NO_CONTENT();
+    // Content-Length can be absent or wrong, so the read itself is bounded too.
+    const body = JSON.parse(new TextDecoder().decode(await readLimitedBody(request.body, MAX_BODY_BYTES)));
     if (!body || typeof body.path !== "string") {
       return NO_CONTENT();
     }

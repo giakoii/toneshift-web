@@ -1,5 +1,8 @@
 package vn.toneshift.api.common.exception;
 
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -83,6 +86,22 @@ public class GlobalExceptionHandler {
      * @param request the current HTTP request
      * @return the RATE_LIMITED error response with Retry-After header
      */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleUnknownRoute(NoResourceFoundException ex, HttpServletRequest request) {
+        return respond(ErrorResponse.of(ErrorCode.NOT_FOUND, ErrorCode.NOT_FOUND.defaultMessage(), request.getRequestURI(), traceId()));
+    }
+
+    @ExceptionHandler({HttpRequestMethodNotSupportedException.class, HttpMediaTypeNotSupportedException.class})
+    public ResponseEntity<ErrorResponse> handleUnsupported(Exception ex, HttpServletRequest request) {
+        ErrorCode code = ex instanceof HttpRequestMethodNotSupportedException
+                ? ErrorCode.METHOD_NOT_ALLOWED
+                : ErrorCode.UNSUPPORTED_MEDIA_TYPE;
+        return ResponseEntity.status(code.status())
+                // Carries the Allow / Accept headers the client needs to correct itself.
+                .headers(((org.springframework.web.ErrorResponse) ex).getHeaders())
+                .body(ErrorResponse.of(code, code.defaultMessage(), request.getRequestURI(), traceId()));
+    }
+
     @ExceptionHandler(RateLimitedException.class)
     public ResponseEntity<ErrorResponse> handleRateLimited(RateLimitedException ex, HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)

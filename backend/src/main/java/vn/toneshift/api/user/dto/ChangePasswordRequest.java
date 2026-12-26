@@ -1,5 +1,6 @@
 package vn.toneshift.api.user.dto;
 
+import vn.toneshift.api.common.validation.BcryptLength;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -12,8 +13,8 @@ import jakarta.validation.constraints.Size;
  * @param newPassword     the new password
  */
 public record ChangePasswordRequest(
-        String currentPassword,
-        @NotBlank @Size(min = 8, max = 72)
+        @Size(max = 200) String currentPassword,
+        @NotBlank @Size(min = 8, max = 72) @BcryptLength
         @Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d).+$", message = "phải có cả chữ và số")
         String newPassword) {
 }

@@ -61,7 +61,7 @@ public class UserRateLimitFilter extends OncePerRequestFilter {
             if (!checkUserLimit(request, response, "write:default:user", userId, properties.defaultWritePerMinuteUser())) {
                 return;
             }
-        } else if ("GET".equalsIgnoreCase(method) && uri.startsWith("/api/")) {
+        } else if (("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) && uri.startsWith("/api/")) {
             if (!checkUserLimit(request, response, "read:default:user", userId, properties.defaultReadPerMinuteUser())) {
                 return;
             }

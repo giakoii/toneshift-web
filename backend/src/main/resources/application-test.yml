@@ -12,6 +12,12 @@ spring:
     username: test
     password: test
 
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
 app:
   security:
     internal-secret: test-internal-secret-min-32-chars-long
@@ -49,6 +55,7 @@ app:
     default-read-per-minute-user: 100000
     admin-analytics-per-minute-user: 100000
     login-account-per-hour: 100000
+    login-account-global-per-hour: 100000
   jwt:
     issuer: toneshift
     access-ttl: 15m

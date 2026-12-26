@@ -24,6 +24,10 @@ public enum ErrorCode {
     SHARE_NOT_FOUND(HttpStatus.NOT_FOUND, "Liên kết chia sẻ không tồn tại"),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"),
 
+    METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "Phương thức không được hỗ trợ"),
+    PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "Dữ liệu gửi lên quá lớn"),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Content-Type không được hỗ trợ"),
+
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "Email đã được sử dụng"),
     ALREADY_REPORTED(HttpStatus.CONFLICT, "Bạn đã báo cáo bình luận này"),
     SONG_ALREADY_IN_SETLIST(HttpStatus.CONFLICT, "Bài hát đã có trong setlist"),

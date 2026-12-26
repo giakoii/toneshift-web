@@ -1,12 +1,12 @@
 package vn.toneshift.api.auth;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -18,6 +18,8 @@ import vn.toneshift.api.auth.event.PasswordResetRequestedEvent;
 import vn.toneshift.api.auth.repository.PasswordResetTokenRepository;
 import vn.toneshift.api.auth.repository.RefreshTokenRepository;
 import vn.toneshift.api.support.AbstractIntegrationTest;
+import vn.toneshift.api.common.ratelimit.RateLimiter;
+import vn.toneshift.api.common.util.HashUtils;
 import vn.toneshift.api.user.repository.UserRepository;
 
 import java.net.URLDecoder;
@@ -58,13 +60,17 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private ApplicationEvents events;
 
-    @MockBean
+    @Autowired
+    private RateLimiter rateLimiter;
+
+    @MockitoBean
     private JavaMailSender mailSender;
 
     private String refreshToken;
 
     @BeforeEach
     void registerAccount() throws Exception {
+        allowAnotherResetRequest();
         resetTokens.deleteAll();
         refreshTokens.deleteAll();
         users.deleteAll();
@@ -152,10 +158,30 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
         forgotPassword(EMAIL).andExpect(status().isAccepted());
         String firstToken = tokenFromMail();
 
+        allowAnotherResetRequest();
         forgotPassword(EMAIL).andExpect(status().isAccepted());
 
         resetPassword(firstToken, "BrandNewPass1")
                 .andExpect(status().isUnprocessableEntity());
+    }
+
+    /** A second request within a minute is accepted but mails nothing, so an inbox cannot be flooded. */
+    @Test
+    void throttlesRepeatedRequestsForOneEmail() throws Exception {
+        forgotPassword(EMAIL).andExpect(status().isAccepted());
+        forgotPassword(EMAIL.toUpperCase()).andExpect(status().isAccepted());
+
+        assertThat(resetTokens.findAll()).hasSize(1);
+    }
+
+    @Test
+    void marksTheEmailVerifiedAfterAReset() throws Exception {
+        assertThat(users.findByEmail(EMAIL).orElseThrow().getEmailVerifiedAt()).isNull();
+
+        forgotPassword(EMAIL).andExpect(status().isAccepted());
+        resetPassword(tokenFromMail(), "BrandNewPass1").andExpect(status().isNoContent());
+
+        assertThat(users.findByEmail(EMAIL).orElseThrow().getEmailVerifiedAt()).isNotNull();
     }
 
     @Test
@@ -166,6 +192,11 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
                 .andExpectAll(
                         status().isBadRequest(),
                         jsonPath("$.errors[0].field").value("newPassword"));
+    }
+
+    // The throttle outlives a test, because the application context is shared.
+    private void allowAnotherResetRequest() {
+        rateLimiter.reset("forgot-password:" + HashUtils.sha256Hex(EMAIL));
     }
 
     // Reads the reset token out of the mail the async listener sent.

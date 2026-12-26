@@ -33,6 +33,7 @@ import vn.toneshift.api.common.exception.ForbiddenException;
 import vn.toneshift.api.common.exception.UnauthorizedException;
 import vn.toneshift.api.common.logging.AppLog;
 import vn.toneshift.api.common.logging.LogMasker;
+import vn.toneshift.api.common.ratelimit.RateLimiter;
 import vn.toneshift.api.common.util.HashUtils;
 import vn.toneshift.api.security.JwtService;
 import vn.toneshift.api.user.entity.User;
@@ -63,6 +64,9 @@ public class AuthService {
     /** How long a password reset link stays valid. */
     private static final Duration RESET_TOKEN_TTL = Duration.ofMinutes(30);
 
+    /** Minimum gap between two reset mails to the same address. */
+    private static final Duration RESET_REQUEST_INTERVAL = Duration.ofMinutes(1);
+
     private final UserRepository users;
     private final RefreshTokenRepository refreshTokens;
     private final AuthProviderRepository authProviders;
@@ -75,6 +79,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final UserMapper userMapper;
     private final LoginAttemptGuard loginAttemptGuard;
+    private final RateLimiter rateLimiter;
 
     /**
      * Hash compared against when no real one is available, so a failed sign-in costs the same
@@ -118,35 +123,34 @@ public class AuthService {
      * Signs in with email and password.
      *
      * @param request   the credentials
+     * @param clientIp  the client address, used to scope the failed-attempt lockout
      * @param userAgent the client user agent, may be {@code null}
      * @return the issued tokens and the user
      * @throws UnauthorizedException if the credentials do not match
      * @throws ForbiddenException    if the account is blocked
      */
     @Transactional
-    public AuthResponse login(LoginRequest request, String userAgent) {
+    public AuthResponse login(LoginRequest request, String clientIp, String userAgent) {
         String email = normalizeEmail(request.email());
-        loginAttemptGuard.checkAllowed(email);
+        loginAttemptGuard.checkAllowed(email, clientIp);
 
         Optional<User> found = users.findByEmail(email);
         if (found.isEmpty() || !found.get().hasPassword()) {
             // Compare against the decoy so the response time does not reveal that the account is
             // missing, or that it can only sign in through a provider.
             passwordEncoder.matches(request.password(), dummyPasswordHash);
-            loginAttemptGuard.recordFailure(email);
-            throw new UnauthorizedException(ErrorCode.INVALID_CREDENTIALS);
+            throw failedLogin(email, clientIp);
         }
         User user = found.get();
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            loginAttemptGuard.recordFailure(email);
-            throw new UnauthorizedException(ErrorCode.INVALID_CREDENTIALS);
+            throw failedLogin(email, clientIp);
         }
         // Checked after the password on purpose: reporting a blocked account to anyone who guesses
         // the email would turn this endpoint into an account enumeration oracle.
         if (user.isBlocked()) {
             throw new ForbiddenException(ErrorCode.ACCOUNT_BLOCKED);
         }
-        loginAttemptGuard.recordSuccess(email);
+        loginAttemptGuard.recordSuccess(email, clientIp);
         return issueTokens(user, userAgent);
     }
 
@@ -224,6 +228,12 @@ public class AuthService {
     @Transactional
     public void forgotPassword(ForgotPasswordRequest request) {
         String email = normalizeEmail(request.email());
+        // Throttled per address so nobody can flood an inbox; silent, so the response stays the same.
+        if (!rateLimiter.tryGate("forgot-password:" + HashUtils.sha256Hex(email), RESET_REQUEST_INTERVAL)) {
+            log.warn("Bỏ qua yêu cầu đặt lại mật khẩu lặp lại quá nhanh cho {}", LogMasker.maskEmail(email));
+            return;
+        }
+        log.info("Yêu cầu đặt lại mật khẩu cho {}", LogMasker.maskEmail(email));
         users.findByEmail(email).ifPresent(user -> {
             Instant now = Instant.now();
             // Requesting a new link retires the previous ones, so only one token is ever live.
@@ -252,9 +262,20 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessRuleException(ErrorCode.RESET_TOKEN_INVALID));
         User user = token.getUser();
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        // The link was mailed to this address, so using it proves ownership.
+        if (user.getEmailVerifiedAt() == null) {
+            user.setEmailVerifiedAt(now);
+        }
         token.setUsedAt(now);
         events.publish(new PasswordChangedEvent(user.getId(), now));
         log.info("Đặt lại mật khẩu thành công cho {}", LogMasker.maskEmail(user.getEmail()));
+    }
+
+    // Counts and audits a wrong email or password; the caller throws the returned exception.
+    private UnauthorizedException failedLogin(String email, String clientIp) {
+        loginAttemptGuard.recordFailure(email, clientIp);
+        log.warn("Đăng nhập thất bại cho {} từ {}", LogMasker.maskEmail(email), clientIp);
+        return new UnauthorizedException(ErrorCode.INVALID_CREDENTIALS);
     }
 
     // Finds the account the verified identity belongs to, linking or creating as needed.
@@ -270,6 +291,15 @@ public class AuthService {
         Optional<User> byEmail = users.findByEmail(email);
         if (byEmail.isPresent()) {
             User user = byEmail.get();
+            if (user.getEmailVerifiedAt() == null) {
+                // Whoever registered this address never proved they own it, so their password and
+                // sessions must not survive the real owner signing in (account pre-hijacking).
+                user.setPasswordHash(null);
+                user.setEmailVerifiedAt(Instant.now());
+                // Their access token is still valid; this stops it from setting a new password.
+                user.setTokenVersion(user.getTokenVersion() + 1);
+                tokenService.revokeAll(user.getId());
+            }
             linkProvider(user, provider, identity.subject());
             log.info("Liên kết {} vào tài khoản {} đã có", provider, LogMasker.maskEmail(email));
             return user;

@@ -31,8 +31,9 @@ public interface UserService {
     /**
      * Sets or changes the signed-in user's password, ending every existing session.
      *
-     * @param userId  the id of the signed-in user
-     * @param request the current and new password
+     * @param userId       the id of the signed-in user
+     * @param tokenVersion the version claim of the access token used
+     * @param request      the current and new password
      */
-    void changePassword(UUID userId, ChangePasswordRequest request);
+    void changePassword(UUID userId, int tokenVersion, ChangePasswordRequest request);
 }

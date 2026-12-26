@@ -1,5 +1,6 @@
 package vn.toneshift.api.auth.dto;
 
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
@@ -10,6 +11,6 @@ import jakarta.validation.constraints.NotBlank;
  * @param password the raw password
  */
 public record LoginRequest(
-        @NotBlank @Email String email,
-        @NotBlank String password) {
+        @NotBlank @Email @Size(max = 254) String email,
+        @NotBlank @Size(max = 200) String password) {
 }

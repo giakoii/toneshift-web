@@ -1,19 +1,23 @@
 # Stage 1: Build JAR
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM eclipse-temurin:21.0.13.1_2-jdk-alpine-3.24 AS builder
 WORKDIR /workspace
 COPY mvnw pom.xml ./
 COPY .mvn .mvn
-RUN chmod +x mvnw && ./mvnw dependency:go-offline -B
+# A Windows checkout gives mvnw CRLF endings, which sh cannot run.
+RUN sed -i 's/\r$//' mvnw && chmod +x mvnw && ./mvnw dependency:go-offline -B
 
 COPY src src
 RUN ./mvnw clean package -DskipTests -B
 
 # Stage 2: Runtime JRE
-FROM eclipse-temurin:21-jre-alpine AS runner
+FROM eclipse-temurin:21.0.13.1_2-jre-alpine-3.24 AS runner
 WORKDIR /app
 
-RUN addgroup -S toneshift && adduser -S toneshift -G toneshift
-USER toneshift
+# Numeric ids so orchestrators can verify the container does not run as root. logs/ is the one
+# directory the application writes to.
+RUN addgroup -S -g 10001 toneshift && adduser -S -u 10001 toneshift -G toneshift \
+    && mkdir logs && chown toneshift:toneshift logs
+USER 10001:10001
 
 COPY --from=builder /workspace/target/*.jar app.jar
 

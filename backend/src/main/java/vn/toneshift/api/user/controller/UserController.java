@@ -7,6 +7,8 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.toneshift.api.common.web.CurrentUser;
+import vn.toneshift.api.security.JwtService;
 import vn.toneshift.api.user.dto.ChangePasswordRequest;
 import vn.toneshift.api.user.dto.UpdateProfileRequest;
 import vn.toneshift.api.user.dto.UserResponse;
@@ -72,6 +75,7 @@ public class UserController {
      * Sets or changes the signed-in user's password.
      *
      * @param userId  the id of the signed-in user
+     * @param jwt     the access token used
      * @param request the current and new password
      */
     @PostMapping("/change-password")
@@ -85,7 +89,10 @@ public class UserController {
             @ApiResponse(responseCode = "401", description = "UNAUTHORIZED hoặc INVALID_CREDENTIALS")
     })
     public void changePassword(@CurrentUser UUID userId,
+                               @AuthenticationPrincipal Jwt jwt,
                                @Valid @RequestBody ChangePasswordRequest request) {
-        userService.changePassword(userId, request);
+        // Tokens issued before the claim existed count as version 0.
+        Number version = jwt.getClaim(JwtService.CLAIM_TOKEN_VERSION);
+        userService.changePassword(userId, version == null ? 0 : version.intValue(), request);
     }
 }

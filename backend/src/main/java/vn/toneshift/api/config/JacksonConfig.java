@@ -1,8 +1,8 @@
 package vn.toneshift.api.config;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
+import tools.jackson.databind.cfg.DateTimeFeature;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -15,15 +15,15 @@ import java.util.TimeZone;
 public class JacksonConfig {
 
     /**
-     * Customizes the Jackson ObjectMapper builder with the project's JSON conventions.
+     * Customizes the Jackson mapper builder with the project's JSON conventions.
      *
      * @return the builder customizer
      */
     @Bean
-    public Jackson2ObjectMapperBuilderCustomizer jacksonCustomizer() {
+    public JsonMapperBuilderCustomizer jacksonCustomizer() {
         return builder -> builder
-                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .serializationInclusion(JsonInclude.Include.ALWAYS)
-                .timeZone(TimeZone.getTimeZone("UTC"));
+                .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .changeDefaultPropertyInclusion(value -> value.withValueInclusion(JsonInclude.Include.ALWAYS))
+                .defaultTimeZone(TimeZone.getTimeZone("UTC"));
     }
 }

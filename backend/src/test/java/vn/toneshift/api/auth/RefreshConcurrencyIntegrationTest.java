@@ -1,10 +1,12 @@
 package vn.toneshift.api.auth;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -28,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Drives real concurrent requests, which MockMvc cannot: the row lock that serialises rotation
  * only shows up when two requests run on separate connections at the same time.
  */
+@AutoConfigureTestRestTemplate
 class RefreshConcurrencyIntegrationTest extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "Passw0rd!x";
@@ -85,7 +88,7 @@ class RefreshConcurrencyIntegrationTest extends AbstractIntegrationTest {
     private String register(String email) throws Exception {
         ResponseEntity<String> response = registerRequest(email);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        JsonNode body = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getBody());
+        JsonNode body = new tools.jackson.databind.ObjectMapper().readTree(response.getBody());
         return body.get("refreshToken").asText();
     }
 

@@ -48,8 +48,12 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
-    public void changePassword(UUID userId, ChangePasswordRequest request) {
+    public void changePassword(UUID userId, int tokenVersion, ChangePasswordRequest request) {
         User user = requireUser(userId);
+        // An access token issued before the sessions were voided must not set a password.
+        if (tokenVersion != user.getTokenVersion()) {
+            throw new UnauthorizedException();
+        }
         // An account created through a provider has no password yet, so it sets its first one
         // without proving a previous one.
         if (user.hasPassword() && !matchesCurrentPassword(request, user)) {

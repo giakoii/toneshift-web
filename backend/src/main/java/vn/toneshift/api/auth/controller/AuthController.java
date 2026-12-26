@@ -1,5 +1,7 @@
 package vn.toneshift.api.auth.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
+import vn.toneshift.api.common.web.ClientContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -68,8 +70,9 @@ public class AuthController {
             @ApiResponse(responseCode = "403", description = "ACCOUNT_BLOCKED")
     })
     public AuthResponse login(@Valid @RequestBody LoginRequest request,
+                              HttpServletRequest servletRequest,
                               @RequestHeader(value = HttpHeaders.USER_AGENT, required = false) String userAgent) {
-        return authService.login(request, userAgent);
+        return authService.login(request, ClientContext.from(servletRequest).ip(), userAgent);
     }
 
     /**

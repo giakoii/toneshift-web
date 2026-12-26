@@ -3,7 +3,7 @@ package vn.toneshift.api.common.web;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.rate-limit.login-per-minute=" + RateLimitIntegrationTest.LOGIN_LIMIT_PER_MINUTE,
         "app.rate-limit.login-per-minute-device=" + RateLimitIntegrationTest.LOGIN_LIMIT_PER_MINUTE,
         "app.rate-limit.login-account-per-hour=" + RateLimitIntegrationTest.ACCOUNT_LIMIT_PER_HOUR,
+        "app.rate-limit.login-account-global-per-hour=" + RateLimitIntegrationTest.GLOBAL_LIMIT_PER_HOUR,
         "app.security.internal-secret=" + RateLimitIntegrationTest.TEST_INTERNAL_SECRET
 })
 class RateLimitIntegrationTest extends AbstractIntegrationTest {
@@ -35,6 +36,9 @@ class RateLimitIntegrationTest extends AbstractIntegrationTest {
     static final String TEST_INTERNAL_SECRET = "test-internal-secret-min-32-chars-long";
     /** Above LOGIN_LIMIT so the per-address tests are always stopped by the address limit first. */
     static final String ACCOUNT_LIMIT_PER_HOUR = "5";
+    static final String GLOBAL_LIMIT_PER_HOUR = "8";
+
+    private static final int GLOBAL_LIMIT = Integer.parseInt(GLOBAL_LIMIT_PER_HOUR);
 
     private static final int ACCOUNT_LIMIT = Integer.parseInt(ACCOUNT_LIMIT_PER_HOUR);
 
@@ -164,7 +168,7 @@ class RateLimitIntegrationTest extends AbstractIntegrationTest {
     /** A botnet spreads guesses over many addresses; the per-account cap still stops it. */
     @Test
     void locksAnAccountGuessedFromManyAddresses() throws Exception {
-        for (int attempt = 0; attempt < ACCOUNT_LIMIT; attempt++) {
+        for (int attempt = 0; attempt < GLOBAL_LIMIT; attempt++) {
             mockMvc.perform(login("victim@example.com")
                             .header("X-Internal-Secret", TEST_INTERNAL_SECRET)
                             .header("X-Client-IP", "198.18.0." + attempt))
@@ -178,6 +182,29 @@ class RateLimitIntegrationTest extends AbstractIntegrationTest {
                         status().isTooManyRequests(),
                         jsonPath("$.code").value("RATE_LIMITED"),
                         header().exists(HttpHeaders.RETRY_AFTER));
+    }
+
+    /** One address using up its attempts must not lock the owner out from elsewhere. */
+    @Test
+    void lockoutFromOneAddressDoesNotAffectAnother() throws Exception {
+        // IPv6 addresses within one /64 count as the same source.
+        for (int attempt = 0; attempt < ACCOUNT_LIMIT; attempt++) {
+            rateLimiter.reset("auth:login:ip:20010db800000001/64");
+            mockMvc.perform(login("owner@example.com")
+                            .header("X-Internal-Secret", TEST_INTERNAL_SECRET)
+                            .header("X-Client-IP", "2001:db8:0:1::" + (attempt + 1)))
+                    .andExpect(status().isUnauthorized());
+        }
+        rateLimiter.reset("auth:login:ip:20010db800000001/64");
+        mockMvc.perform(login("owner@example.com")
+                        .header("X-Internal-Secret", TEST_INTERNAL_SECRET)
+                        .header("X-Client-IP", "2001:db8:0:1:ffff::1"))
+                .andExpect(status().isTooManyRequests());
+
+        mockMvc.perform(login("owner@example.com")
+                        .header("X-Internal-Secret", TEST_INTERNAL_SECRET)
+                        .header("X-Client-IP", "2001:db8:0:2::1"))
+                .andExpect(status().isUnauthorized());
     }
 
     /** MVC decodes the path, so a percent-encoded login URL must still hit the login limit. */

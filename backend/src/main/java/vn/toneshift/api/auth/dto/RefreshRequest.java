@@ -1,5 +1,6 @@
 package vn.toneshift.api.auth.dto;
 
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotBlank;
 
 /**
@@ -7,5 +8,5 @@ import jakarta.validation.constraints.NotBlank;
  *
  * @param refreshToken the raw refresh token previously issued
  */
-public record RefreshRequest(@NotBlank String refreshToken) {
+public record RefreshRequest(@NotBlank @Size(max = 512) String refreshToken) {
 }

@@ -1,10 +1,10 @@
 package vn.toneshift.api.security;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -60,7 +60,7 @@ class AccessTokenClaimsIntegrationTest extends AbstractIntegrationTest {
 
         Jwt jwt = jwtDecoder.decode(accessToken);
 
-        assertThat(jwt.getClaims()).containsOnlyKeys("iss", "sub", "iat", "exp", "role");
+        assertThat(jwt.getClaims()).containsOnlyKeys("iss", "sub", "iat", "exp", "role", "ver");
         assertThat(jwt.getSubject()).isEqualTo(userId);
         assertThat(jwt.getClaimAsString("role")).isEqualTo("USER");
         // Read as a plain string: iss is a StringOrURI and this one is not a URL, so the

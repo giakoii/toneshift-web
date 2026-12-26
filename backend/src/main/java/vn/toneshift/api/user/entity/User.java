@@ -62,6 +62,10 @@ public class User extends Auditable {
     @Column(name = "email_verified_at")
     private Instant emailVerifiedAt;
 
+    // Raised when earlier sessions stop being trusted; see JwtService#CLAIM_TOKEN_VERSION.
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
+
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<AuthProvider> providers = new LinkedHashSet<>();
 

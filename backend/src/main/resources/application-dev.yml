@@ -15,6 +15,12 @@ spring:
       mail.smtp.auth: false
       mail.smtp.starttls.enable: false
 
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
 app:
   security:
     internal-secret: ${INTERNAL_API_SECRET:dev-internal-secret-min-32-chars-long}

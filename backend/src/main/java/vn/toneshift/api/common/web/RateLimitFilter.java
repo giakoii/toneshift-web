@@ -1,5 +1,6 @@
 package vn.toneshift.api.common.web;
 
+import vn.toneshift.api.common.util.IpUtils;
 import io.github.bucket4j.ConsumptionProbe;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -88,7 +89,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             if (!checkLimit(request, response, "write:default", client, properties.defaultWritePerMinuteIp(), properties.defaultWritePerMinuteDevice(), Duration.ofMinutes(1))) {
                 return;
             }
-        } else if ("GET".equalsIgnoreCase(method)) {
+        } else if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
             // General read limit (exclude swagger/actuator)
             if (uri.startsWith("/api/")) {
                 if (!checkLimit(request, response, "read:default", client, properties.defaultReadPerMinuteIp(), properties.defaultReadPerMinuteDevice(), Duration.ofMinutes(1))) {
@@ -122,7 +123,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private boolean checkIpOnly(HttpServletRequest request, HttpServletResponse response, String rulePrefix,
                                 String ip, int capacity, Duration window) throws IOException {
-        String ipKey = rulePrefix + ":ip:" + ip;
+        String ipKey = rulePrefix + ":ip:" + IpUtils.rateLimitKey(ip);
         ConsumptionProbe ipProbe = rateLimiter.tryConsume(ipKey, capacity, window);
         if (!ipProbe.isConsumed()) {
             reject(request, response, ipProbe, capacity, ip, null);

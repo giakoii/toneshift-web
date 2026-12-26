@@ -31,5 +31,6 @@ public record RateLimitProperties(
         @Min(1) @DefaultValue("300") int defaultReadPerMinuteDevice,
         @Min(1) @DefaultValue("300") int defaultReadPerMinuteUser,
         @Min(1) @DefaultValue("60") int adminAnalyticsPerMinuteUser,
-        @Min(1) @DefaultValue("20") int loginAccountPerHour) {
+        @Min(1) @DefaultValue("20") int loginAccountPerHour,
+        @Min(1) @DefaultValue("100") int loginAccountGlobalPerHour) {
 }

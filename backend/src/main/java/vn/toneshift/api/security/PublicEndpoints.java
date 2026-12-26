@@ -1,7 +1,7 @@
 package vn.toneshift.api.security;
 
 import org.springframework.http.HttpMethod;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
@@ -17,16 +17,18 @@ public final class PublicEndpoints {
 
     // GET /api/songs/** also covers /api/songs/{id}/comments and /api/songs/{id}/rating-summary,
     // which the API contract lists separately.
+    private static final PathPatternRequestMatcher.Builder PATHS = PathPatternRequestMatcher.withDefaults();
+
     private static final RequestMatcher MATCHER = new OrRequestMatcher(
-            new AntPathRequestMatcher("/api/auth/**", HttpMethod.POST.name()),
-            new AntPathRequestMatcher("/api/songs/**", HttpMethod.GET.name()),
-            new AntPathRequestMatcher("/api/shares/*", HttpMethod.GET.name()),
-            new AntPathRequestMatcher("/api/comments/*/replies", HttpMethod.GET.name()),
-            new AntPathRequestMatcher("/api/internal/**"),
-            new AntPathRequestMatcher("/v3/api-docs/**"),
-            new AntPathRequestMatcher("/swagger-ui/**"),
-            new AntPathRequestMatcher("/swagger-ui.html"),
-            new AntPathRequestMatcher("/actuator/health"));
+            PATHS.matcher(HttpMethod.POST, "/api/auth/**"),
+            PATHS.matcher(HttpMethod.GET, "/api/songs/**"),
+            PATHS.matcher(HttpMethod.GET, "/api/shares/*"),
+            PATHS.matcher(HttpMethod.GET, "/api/comments/*/replies"),
+            PATHS.matcher("/api/internal/**"),
+            PATHS.matcher("/v3/api-docs/**"),
+            PATHS.matcher("/swagger-ui/**"),
+            PATHS.matcher("/swagger-ui.html"),
+            PATHS.matcher("/actuator/health"));
 
     // Holder class, not instantiable.
     private PublicEndpoints() {

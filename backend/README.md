@@ -6,7 +6,7 @@ Backend Java (Spring Boot) cho ToneShift. Kế hoạch triển khai đầy đủ
 
 ## Tech stack
 
-- Java 21 (chạy test bằng `mvnw` nên không cần cài Maven), Spring Boot 3.3.4
+- Java 21 (chạy test bằng `mvnw` nên không cần cài Maven), Spring Boot 4.2.1
 - PostgreSQL 16 + Flyway (chưa có migration nào — thêm từ Step 1)
 - Lombok + MapStruct đã có trong `pom.xml`; Spring Security (JWT), bucket4j, shedlock sẽ thêm khi đến module thực sự dùng
 
@@ -24,7 +24,7 @@ Hai version bị ghim trong `pom.xml` vì môi trường (có comment tại ch�
   | File | Nội dung |
   |---|---|
   | `logs/app.log` | Toàn bộ log ứng dụng |
-  | `logs/sql.log` | Câu SQL + tham số (`org.hibernate.SQL`, `org.hibernate.orm.jdbc.bind`, và `AppLog.sql(...)`) |
+  | `logs/sql.log` | Câu SQL + tham số (`org.hibernate.SQL`, `org.hibernate.orm.jdbc.bind`, và `AppLog.sql(...)`) — chỉ ở profile `dev` |
   | `logs/error.log` | Chỉ level ERROR |
 
   Vì SQL đi qua logger `org.hibernate.SQL` để vào đúng `sql.log`, **không bật `spring.jpa.show-sql`** (nó in qua `System.out`, không qua logback).

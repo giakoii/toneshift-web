@@ -1,6 +1,9 @@
 spring:
   application:
     name: toneshift-api
+  jackson:
+    # Keeps the JSON contract the clients were built against (Jackson 3 changes several defaults).
+    use-jackson2-defaults: true
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
@@ -23,6 +26,13 @@ spring:
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
+
+# API docs describe the whole surface, so they are off unless a profile turns them on.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
 
 server:
   port: ${SERVER_PORT:8080}

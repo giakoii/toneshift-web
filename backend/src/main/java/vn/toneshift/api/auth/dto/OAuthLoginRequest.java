@@ -1,5 +1,6 @@
 package vn.toneshift.api.auth.dto;
 
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotBlank;
 
 /**
@@ -7,5 +8,5 @@ import jakarta.validation.constraints.NotBlank;
  *
  * @param idToken the provider's ID token, verified by this backend before any account is touched
  */
-public record OAuthLoginRequest(@NotBlank String idToken) {
+public record OAuthLoginRequest(@NotBlank @Size(max = 4096) String idToken) {
 }

@@ -1,7 +1,7 @@
 package vn.toneshift.api.support;
 
 import org.springframework.test.context.DynamicPropertyRegistry;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * The single PostgreSQL 16 container shared by every test in the JVM.
@@ -11,7 +11,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 public final class TestPostgres {
 
-    private static final PostgreSQLContainer<?> INSTANCE = new PostgreSQLContainer<>("postgres:16")
+    private static final PostgreSQLContainer INSTANCE = new PostgreSQLContainer("postgres:16")
             .withDatabaseName("toneshift_test");
 
     static {

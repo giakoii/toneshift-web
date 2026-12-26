@@ -1,4 +1,5 @@
 import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 
 const appName = "toneshift";
 
@@ -23,5 +24,11 @@ export function getFirebaseApp(): FirebaseApp {
     throw new Error("Thiếu cấu hình Firebase Web. Kiểm tra các biến NEXT_PUBLIC_FIREBASE_*.");
   }
 
-  return initializeApp(config, appName);
+  const app = initializeApp(config, appName);
+  // Optional. It only attaches tokens; whether they are required is set in the Firebase console.
+  const siteKey = process.env.NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY;
+  if (siteKey && typeof window !== "undefined") {
+    initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true });
+  }
+  return app;
 }

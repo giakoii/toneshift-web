@@ -14,7 +14,7 @@ ADD --chmod=0644 --checksum=sha256:f20113aaa33b3149ec8d6a09b2a7963360e65fafd92d6
 ADD --chmod=0644 --checksum=sha256:daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047 \
     https://raw.githubusercontent.com/tesseract-ocr/tessdata/4767ea922bcc460e70b87b1d303ebdfed0897da8/eng.traineddata /eng.traineddata
 
-FROM ubuntu:24.04
+FROM ubuntu:24.10
 
 # The official installer registers a desktop entry even in this headless image.
 RUN --mount=type=bind,from=assets,source=/audiveris.deb,target=/tmp/audiveris.deb \

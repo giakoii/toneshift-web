@@ -4,24 +4,53 @@
 # Thiếu --env-file thì mọi secret thành chuỗi rỗng và app dừng ngay (fail-fast), không chạy với secret rỗng.
 # Mỗi service chỉ nhận đúng biến nó cần, không dùng env_file để tránh đưa toàn bộ secret vào mọi container.
 
+# Chặn leo thang đặc quyền và giới hạn log để một container không làm đầy ổ đĩa.
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
 services:
   postgres:
     image: postgres:16-alpine
     container_name: toneshift-postgres
     restart: unless-stopped
+    <<: *hardening
+    # Entrypoint chạy bằng root để chown thư mục dữ liệu rồi hạ xuống user postgres.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /var/run/postgresql:size=8m
+    shm_size: 128m
+    mem_limit: 1g
+    pids_limit: 200
     environment:
       POSTGRES_DB: ${DB_NAME:-toneshift}
-      POSTGRES_USER: ${DB_USERNAME:-toneshift}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      # Superuser của cluster. Đặt DB_ADMIN_* để backend (DB_USERNAME) không chạy bằng superuser,
+      # xem docs/deployment/Server-Hardening.md.
+      POSTGRES_USER: ${DB_ADMIN_USERNAME:-${DB_USERNAME:-toneshift}}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:-${DB_PASSWORD}}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-toneshift} -d ${DB_NAME:-toneshift}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_ADMIN_USERNAME:-${DB_USERNAME:-toneshift}} -d ${DB_NAME:-toneshift}"]
       interval: 5s
       timeout: 5s
       retries: 20
     networks:
-      - toneshift-net
+      - db
     # Không publish port ra host VPS
 
   backend:
@@ -30,6 +59,23 @@ services:
       dockerfile: Dockerfile
     container_name: toneshift-backend
     restart: unless-stopped
+    <<: *hardening
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,nosuid,nodev
+    mem_limit: 1g
+    pids_limit: 512
+    volumes:
+      # Dockerfile tạo sẵn /app/logs thuộc user chạy app, volume mới kế thừa quyền đó.
+      - backend_logs:/app/logs
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,7 +96,8 @@ services:
       MAIL_PASSWORD: ${MAIL_PASSWORD}
       MAIL_FROM: ${MAIL_FROM:-no-reply@toneshift.vn}
     networks:
-      - toneshift-net
+      - db
+      - app
     # Không publish port ra host VPS
 
   frontend:
@@ -66,10 +113,28 @@ services:
         NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
         NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
         NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:-}
+        NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY: ${NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY:-}
     container_name: toneshift-frontend
     restart: unless-stopped
+    <<: *hardening
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev
+      # Cache của next/image và ISR (user nextjs, uid 1001)
+      - /app/.next/cache:size=128m,uid=1001,gid=1001,nosuid,nodev
+    mem_limit: 768m
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/robots.txt').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     environment:
       API_BASE_URL: http://backend:8080
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL}
@@ -81,7 +146,8 @@ services:
       # Chỉ lắng nghe kết nối nội bộ từ Nginx trên host
       - "127.0.0.1:3000:3000"
     networks:
-      - toneshift-net
+      - app
+      - omr
 
   omr-worker:
     profiles: ["omr"]
@@ -100,12 +166,29 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
-      - toneshift-net
+      - omr
 
 networks:
-  toneshift-net:
+  # internal: không có đường ra Internet. Backend vẫn ra ngoài (SMTP, khoá Google) qua mạng app.
+  db:
+    internal: true
+  app:
     driver: bridge
+  # Worker xử lý tệp do người dùng tải lên nên không được phép gọi ra ngoài.
+  omr:
+    internal: true
 
 volumes:
   postgres_data:
+  backend_logs:

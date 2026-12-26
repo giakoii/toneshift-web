@@ -60,7 +60,7 @@
 | `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` | Build-time (Client) | Không | String | Storage bucket. |
 | `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Build-time (Client) | Không | String | Messaging sender ID. |
 | `OMR_WORKER_URL` | Runtime (Server) | Không | URL | Địa chỉ `omr-worker` để nhận dạng PDF/ảnh. Khi bật profile `omr`: `http://omr-worker:8080`. Trống thì tắt nhận dạng. |
-| `OMR_WORKER_TOKEN` | Runtime (Server) | Khi dùng OMR | String | Token Bearer giữa frontend và worker, phải giống nhau ở hai service. |
+| `OMR_WORKER_TOKEN` | Runtime (Server) | Khi dùng OMR | String | Token Bearer giữa frontend và worker, tối thiểu 32 ký tự (`openssl rand -hex 32`), phải giống nhau ở hai service. |
 
 Các biến `NEXT_PUBLIC_FIREBASE_*` là cấu hình công khai (không phải secret), lấy từ Firebase Console. Compose truyền chúng làm build args từ `--env-file`; đổi giá trị thì phải build lại image frontend.
 
@@ -68,8 +68,17 @@ Các biến `NEXT_PUBLIC_FIREBASE_*` là cấu hình công khai (không phải s
 
 | Tên biến | Bắt buộc | Mặc định | Mô tả |
 |---|---|---|---|
-| `OMR_WORKER_TOKEN` | **Có** | *(trống)* | Token xác thực request; thiếu thì worker dừng ngay. |
+| `OMR_WORKER_TOKEN` | **Có** | *(trống)* | Token xác thực request, tối thiểu 32 ký tự (`openssl rand -hex 32`); thiếu hoặc ngắn hơn thì worker dừng ngay. |
 | `OMR_WORKER_TIMEOUT_MS` | Không | `90000` | Thời gian tối đa cho một lượt nhận dạng (1–300000 ms). Compose hiện không truyền biến này. |
+
+### 2.4 PostgreSQL (tuỳ chọn, tách superuser)
+
+| Tên biến | Bắt buộc | Mặc định | Mô tả |
+|---|---|---|---|
+| `DB_ADMIN_USERNAME` | Không | `DB_USERNAME` | Superuser của cluster, chỉ service `postgres` dùng. |
+| `DB_ADMIN_PASSWORD` | Không | `DB_PASSWORD` | Mật khẩu superuser, chỉ có tác dụng khi khởi tạo volume. |
+
+Cách tạo role ứng dụng không phải superuser, tường lửa và sao lưu: [`Server-Hardening.md`](Server-Hardening.md).
 
 ---
 
